@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+  <span>Tendencias</span>
+  <span class="muted" id="status"></span>
+  <style>
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex: 1 1 200px; }
+    label { display:block; color:#9ca3af; margin:6px 0; }
+    select, input { width:100%; padding:8px 10px; background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:6px; }
+    .card { background:#0b1220; border:1px solid #1f2937; border-radius:12px; padding:14px; }
+    .btn { padding:8px 12px; background:#22c55e; color:#052e16; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+    .btn.secondary { background:#1f2937; color:#e5e7eb; }
+  </style>
+</h2>
+
+<div class="card">
+  <div class="row">
+    <div>
+      <label>Tags</label>
+      <div id="tagsList" style="max-height:120px; overflow:auto; border:1px solid #334155; border-radius:6px; padding:8px;"></div>
+    </div>
+    <div>
+      <label>Ventana</label>
+      <select id="windowSelect">
+        <option value="60">Último 1 min</option>
+        <option value="300">Últimos 5 min</option>
+        <option value="900">Últimos 15 min</option>
+        <option value="3600">Última 1 h</option>
+      </select>
+      <label style="display:block; margin-top:8px;">
+        <input type="checkbox" id="chkCustom" /> Rango personalizado
+      </label>
+      <div id="customRange" style="display:none; margin-top:6px;">
+        <label>Desde</label>
+        <input id="fromDt" type="datetime-local" />
+        <label>Hasta</label>
+        <input id="toDt" type="datetime-local" />
+      </div>
+    </div>
+    <div style="align-self:end;">
+      <button id="btnLoad" class="btn">Cargar</button>
+      <button id="btnLive" class="btn secondary">Live ON</button>
+      <button id="btnSaveSel" class="btn secondary">Guardar selección</button>
+      <button id="btnLoadSel" class="btn secondary">Cargar selección</button>
+      <label style="display:block; margin-top:8px;">
+        <input type="checkbox" id="chkSmooth" checked /> Suavizado
+      </label>
+    </div>
+  </div>
+  <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+    <button id="btnExport" class="btn secondary">Exportar CSV</button>
+    <button id="btnResetZoom" class="btn secondary">Reset zoom</button>
+    <button id="btnShare" class="btn secondary">Copiar enlace</button>
+    <span class="muted">Puedes cambiar el color por tag en la lista y hacer zoom (rueda/arrastre).</span>
+  </div>
+  <canvas id="trendChart" style="margin-top:10px; height:360px;"></canvas>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.umd.min.js"></script>
+<script>
+  const tagsList = document.getElementById('tagsList');
+  const windowSelect = document.getElementById('windowSelect');
+  const btnLoad = document.getElementById('btnLoad');
+  const btnLive = document.getElementById('btnLive');
+  const btnExport = document.getElementById('btnExport');
+  const chkCustom = document.getElementById('chkCustom');
+  const customRangeBox = document.getElementById('customRange');
+  const fromDt = document.getElementById('fromDt');
+  const toDt = document.getElementById('toDt');
+  const btnSaveSel = document.getElementById('btnSaveSel');
+  const btnLoadSel = document.getElementById('btnLoadSel');
+  const btnResetZoom = document.getElementById('btnResetZoom');
+  const btnShare = document.getElementById('btnShare');
+  const chkSmooth = document.getElementById('chkSmooth');
+  const statusEl = document.getElementById('status');
+  let chart, ws, tagsMap = new Map(), liveOn = false, selectedIds = new Set(), datasets = new Map(), colorMap = new Map();
+
+  async function loadTags() {
+    try {
+      const r = await fetch('/api/tags/latest');
+      const j = await r.json();
+      const items = j.items || [];
+      tagsList.innerHTML = '';
+      tagsMap.clear(); selectedIds.clear();
+      items.forEach((it, idx) => {
+        tagsMap.set(it.tag.id, it.tag.name);
+        if(it.tag.eu){ tagsMap.set('eu:'+it.tag.id, it.tag.eu); }
+        const id = it.tag.id;
+        const lbl = document.createElement('label');
+        lbl.style.display = 'flex'; lbl.style.alignItems='center'; lbl.style.gap='6px';
+        const cb = document.createElement('input'); cb.type='checkbox'; cb.value=String(id);
+        cb.onchange = ()=>{ if(cb.checked) selectedIds.add(id); else selectedIds.delete(id); };
+        // Color picker
+        const color = document.createElement('input'); color.type='color'; color.value = colorForIndex(idx);
+        color.oninput = ()=>{ colorMap.set(id, color.value); if(chart){ const ds = datasets.get(id); if(ds){ ds.borderColor = color.value; chart.update('none'); } } };
+        colorMap.set(id, color.value);
+        lbl.append(cb, color, document.createTextNode(' ' + it.tag.name));
+        tagsList.append(lbl);
+      });
+      // seleccionar primeros 1-2 por defecto
+      const cbs = tagsList.querySelectorAll('input[type=checkbox]');
+      for(let i=0;i<Math.min(2,cbs.length);i++){ cbs[i].checked=true; selectedIds.add(parseInt(cbs[i].value,10)); }
+    } catch(e){ statusEl.textContent = 'Error cargando tags'; }
+  }
+
+  async function loadHistory() {
+    if(selectedIds.size===0) return;
+    let to_ns = BigInt(Date.now()) * 1000000n;
+    let from_ns = to_ns - BigInt(parseInt(windowSelect.value||'60', 10)) * 1000000000n;
+    if(chkCustom.checked){
+      const f = fromDt.value ? BigInt(new Date(fromDt.value).getTime())*1000000n : null;
+      const t = toDt.value ? BigInt(new Date(toDt.value).getTime())*1000000n : null;
+      if(f && t && t>f){ from_ns = f; to_ns = t; }
+    }
+    statusEl.textContent = 'Cargando histórico...';
+    try {
+      const ids = Array.from(selectedIds);
+      const results = await Promise.all(ids.map(id=> fetch(`/api/history?tag_id=${id}&from_ns=${from_ns.toString()}&to_ns=${to_ns.toString()}&max_points=500`).then(r=>r.json())));
+      rebuildChart(ids, results);
+      const total = results.reduce((a,r)=> a + (r.count|| (r.items?.length||0)), 0);
+      statusEl.textContent = `Series: ${ids.length}, puntos totales: ${total}`;
+    } catch(e){ statusEl.textContent = 'Error en histórico'; }
+  }
+
+  function colorForIndex(i){ const palette=['#22c55e','#3b82f6','#ef4444','#eab308','#a855f7','#06b6d4','#f97316','#84cc16']; return palette[i % palette.length]; }
+
+  function rebuildChart(ids, results){
+    const ctx = document.getElementById('trendChart');
+    if(chart){ chart.destroy(); }
+    const datasetsArr = ids.map((id,idx)=>{
+      const r = results[idx]; const items = (r.items||[]).map(s=>({x: Number(BigInt(s.ts_ns)/1000000n), y:s.value_num ?? null}));
+      const name = tagsMap.get(id)||('Tag '+id);
+      const eu = (tagsMap.get('eu:'+id) || '');
+      const label = eu ? `${name} [${eu}]` : name;
+      return { label, data: items, tension:0.2, borderColor: (colorMap.get(id)||colorForIndex(idx)), pointRadius:0, borderWidth:2 };
+    });
+    chart = new Chart(ctx, {
+      type:'line',
+      data:{ datasets: datasetsArr },
+      options:{
+        responsive:true, animation:false, parsing:false,
+        scales:{ x:{ type:'time', time:{ unit:'minute' }, ticks:{ color:'#9ca3af' } }, y:{ ticks:{ color:'#9ca3af' } } },
+        plugins:{
+          legend:{ labels:{ color:'#e5e7eb' } },
+          tooltip:{
+            callbacks:{
+              label: function(ctx){
+                const y = ctx.parsed.y;
+                return `${ctx.dataset.label}: ${y===null?'N/A':y}`;
+              }
+            }
+          },
+          zoom: { zoom:{ wheel:{enabled:true}, pinch:{enabled:true}, mode:'x' }, pan:{ enabled:true, mode:'x' } }
+        }
+      }
+    });
+    // mapear id->dataset
+    datasets.clear();
+    ids.forEach((id, idx)=>{ datasets.set(id, chart.data.datasets[idx]); });
+  }
+
+  function connectWS(){
+    if(ws && (ws.readyState===WebSocket.OPEN||ws.readyState===WebSocket.CONNECTING)) return;
+    ws = new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws');
+    ws.onmessage = (ev)=>{
+      try{ const msg = JSON.parse(ev.data); if(msg.type==='tag' && liveOn){ onTag(msg); } }catch{}
+    };
+  }
+
+  function onTag(msg){
+    if(!liveOn) return;
+    if(!selectedIds.has(msg.tag_id)) return;
+    if(!chart) return;
+    const ds = datasets.get(msg.tag_id);
+    if(!ds) return;
+    const x = Number(BigInt(msg.ts)/1000000n);
+    ds.data.push({x, y: (msg.value_num ?? null)});
+    if(ds.data.length>500){ ds.data.shift(); }
+    chart.update('none');
+  }
+
+  btnLoad.addEventListener('click', loadHistory);
+  btnLive.addEventListener('click', ()=>{ liveOn = !liveOn; btnLive.textContent = liveOn?'Live OFF':'Live ON'; if(liveOn) connectWS(); });
+  btnExport.addEventListener('click', ()=>{
+    const seconds = parseInt(windowSelect.value||'60', 10);
+    const to_ns = BigInt(Date.now()) * 1000000n;
+    const from_ns = to_ns - BigInt(seconds) * 1000000000n;
+    Array.from(selectedIds).forEach((id)=>{
+      const url = `/api/history.csv?tag_id=${id}&from_ns=${from_ns.toString()}&to_ns=${to_ns.toString()}&max_points=10000`;
+      window.open(url, '_blank');
+    });
+  });
+  chkCustom.addEventListener('change', ()=>{ customRangeBox.style.display = chkCustom.checked?'block':'none'; });
+  btnSaveSel.addEventListener('click', ()=>{
+    const data = { ids: Array.from(selectedIds), colors: Object.fromEntries(colorMap), window: parseInt(windowSelect.value||'60',10) };
+    localStorage.setItem('trendsSelection', JSON.stringify(data));
+    statusEl.textContent = 'Selección guardada';
+  });
+  btnLoadSel.addEventListener('click', async ()=>{
+    const raw = localStorage.getItem('trendsSelection'); if(!raw) { statusEl.textContent='No hay selección guardada'; return; }
+    try{
+      const data = JSON.parse(raw);
+      colorMap = new Map(Object.entries(data.colors||{}).map(([k,v])=>[parseInt(k,10), v]));
+      await loadTags();
+      selectedIds = new Set((data.ids||[]).map(Number));
+      windowSelect.value = String(data.window || 60);
+      const cbs = tagsList.querySelectorAll('input[type=checkbox]');
+      cbs.forEach(cb=>{ cb.checked = selectedIds.has(parseInt(cb.value,10)); });
+      await loadHistory();
+      statusEl.textContent = 'Selección cargada';
+    }catch{ statusEl.textContent='Error al cargar selección'; }
+  });
+  btnResetZoom.addEventListener('click', ()=>{ if(chart && chart.resetZoom){ chart.resetZoom(); } });
+  chkSmooth.addEventListener('change', ()=>{
+    if(!chart) return;
+    const t = chkSmooth.checked ? 0.2 : 0.0;
+    chart.data.datasets.forEach(ds=> ds.tension = t);
+    chart.update('none');
+  });
+  windowSelect.addEventListener('change', loadHistory);
+
+  btnShare.addEventListener('click', ()=>{
+    const ids = Array.from(selectedIds).join(',');
+    const win = parseInt(windowSelect.value||'60',10);
+    const url = new URL(location.href);
+    url.searchParams.set('ids', ids);
+    url.searchParams.set('win', String(win));
+    navigator.clipboard.writeText(url.toString()).then(()=>{ statusEl.textContent='Enlace copiado'; }).catch(()=>{ statusEl.textContent='No se pudo copiar'; });
+  });
+
+  function applyUrlSelection(){
+    const params = new URLSearchParams(location.search);
+    const ids = (params.get('ids')||'').split(',').map(s=>parseInt(s,10)).filter(n=>!isNaN(n));
+    const win = parseInt(params.get('win')||'0',10);
+    if(ids.length>0){ selectedIds = new Set(ids); }
+    if(win>0){ windowSelect.value = String(win); }
+  }
+
+  loadTags().then(()=>{ applyUrlSelection(); return loadHistory(); });
+</script>
+{% endblock %}

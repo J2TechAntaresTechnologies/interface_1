@@ -1,0 +1,288 @@
+Contexto:
+
+
+hola,
+
+me gustaria que diseñemos en conjunto ( a nivel teorico) una aplicacion python que sirva para ejecutar programas de vision , conectividad plc, aplicaciones industriales en general, pero que pueda verse desde una web.
+
+la aplicacion debe tener todos los elementos de un SCADA profesional.
+
+que tecnologias sugieres? , como propones la integracion de elementos?
+
+vamos a desarrolar todo en pytho3.10.12 sobre un entorno virtual dedicado en ubuntu 22.04
+
+
+Visión General
+
+Objetivo: Plataforma SCADA/HMI moderna en Python visible desde web, con conectividad industrial (PLC), visión por computador, alarmas, historizador y tiempo real.
+Premisa: Python 3.10.12 en Ubuntu 22.04 sobre entorno virtual; arquitectura modular y extensible por plugins.
+Alcance: “Soft real‑time” (100–1000 ms) con alta disponibilidad, seguridad industrial y trazabilidad.
+Arquitectura Propuesta
+
+Back-end ASGI: FastAPI + Uvicorn (ASGI), uvloop para I/O eficiente y pydantic para modelos y configuración.
+Bus de mensajes: Redis Streams/PubSub para acoplamiento débil y backpressure; opcional NATS/MQTT según planta.
+Persistencia: Configuración y usuarios en PostgreSQL; Historian en TimescaleDB (extensión de Postgres) o InfluxDB.
+Tiempo real: WebSocket para HMI/Trend en vivo; SSE opcional para streams unidireccionales.
+Plugins: Capa de drivers y pipelines de visión con sistema de “entry points” (importlib.metadata) y aislamiento por procesos.
+Tareas: asyncio para escaneo/IO, procesos separados para CPU/GPU; APScheduler solo para jobs no críticos.
+Tecnologías Clave
+
+PLC/Industrial: asyncua/python-opcua, pymodbus, python-snap7 (S7), pyads (Beckhoff), pycomm3 (AB/CIP).
+Visión: opencv-python + gstreamer/ffmpeg; inferencia con onnxruntime u openvino; modelos ultralytics (YOLOv8).
+Frontend: React + TypeScript + Vite; gráficos ECharts/Chart.js; diagramas/HMI con React Flow o SVGs.
+Auth: OAuth2/OIDC con Keycloak; en FastAPI Authlib/fastapi-users para RBAC (roles y permisos).
+Observabilidad: structlog/logging JSON, métricas prometheus_client, trazas OpenTelemetry.
+Integración Industrial (PLC y Buses)
+
+Modelo de Tags: Tag(name, path, type, value, quality, timestamp, EU, scaling), con listas de escaneo y deadband/histeresis.
+Drivers: Adaptadores asíncronos con reconexión exponencial, “quality” (Good/Uncertain/Bad), timestamps de origen.
+OPC UA: Preferido cuando está disponible (browse, subscription, seguridad); usar asyncua con suscripciones por cambio.
+Modbus/TCP: pymodbus async; mapa de registros y conversión a tipos ingenieriles.
+MQTT: Integración opcional (broker Mosquitto), útil para IIoT/edge; convención de topics y QoS 1/2.
+Visión por Computador
+
+Captura: Cámaras IP (RTSP), USB, o GigE Vision (p. ej., aravis/SDK del proveedor); pipelines gstreamer.
+Procesado: Operadores (ROI, filtros, OCR, detección) encadenables; perfiles por producto/línea.
+Inferencia: onnxruntime CPU/GPU o openvino; calibración y normalización consistentes.
+Resultados: Publicación de métricas/defectos a bus; snapshots a objeto‑storage; vincular a lote/orden.
+Rendimiento: Aislar GPU/CPU en procesos; colas zero‑copy cuando sea posible; control de FPS/latencia.
+Historian, Alarmas y Eventos
+
+Historian: TimescaleDB con compresión y downsampling; algoritmo “swinging door” para reducción opcional.
+Alarmas: Estados (Normal/Activa/Ack/Shelved), deadband, prioridad, asignación, timbre y retardo; eventos auditables.
+Tendencias: Consultas agregadas por intervalo; series densas “resampled” para UI; caché en Redis.
+Store‑and‑Forward: Buffer local (SQLite) si la base remota no está disponible; reenvío confiable.
+UI Web y Tiempo Real
+
+HMI: Vistas definidas por JSON (widgets, bindings a tags, estilos, permisos); runtime React que interpreta layouts.
+Tiempo Real: WebSocket multiplexado por sesión; backpressure y deltas por deadband para reducir tráfico.
+Trends/Alarmas: Widgets de tendencias, listados de alarmas con ack/shelve, eventos filtrables y exportables.
+Editor: Editor de pantallas con “drag & drop” (etapa 2); versionado de layouts en base de datos.
+Seguridad y Cumplimiento
+
+AuthN/Z: OIDC (Keycloak), RBAC por recurso/acción; separación por área de planta.
+TLS: HTTPS, certificados gestionados; firma de artefactos; secretos en env/vault.
+Red: Segmentación OT/IT; pasarelas con listas de allow; mínima superficie de ataque.
+Auditoría: Registro de cambios, inicios de sesión, comandos a PLC, acks de alarmas (quién/cuándo/desde dónde).
+Despliegue y Operación
+
+Empaquetado: Docker/docker-compose para dev (servicios: api, frontend, postgres+timescaledb, redis, mosquitto).
+Producción: Orquestación con Kubernetes opcional; probes de salud, autoscaling por CPU/colas.
+Backups: Políticas para Postgres/Timescale e imágenes; retención y recuperación probadas.
+CI/CD: GitHub Actions, pruebas pytest, lint ruff, format black, tipado mypy.
+Flujo de Desarrollo
+
+Gestión: poetry o pip-tools; configuración con pydantic-settings y .env.
+Estructura: app/ (api, core, drivers, vision, alarms, historian, ui), plugins/, tests/, infra/compose.
+Pruebas: Simuladores (pymodbus server, asyncua server), streams RTSP de test; pruebas de integración headless.
+Estándares: Convenciones de nombres de tags, tiempos de escaneo, políticas de reconexión y límites de recursos.
+Siguientes Pasos
+
+Definir MVP:
+PLC: ¿OPC UA y Modbus? ¿Familias S7/AB/Beckhoff específicas?
+Historian: ¿TimescaleDB (SQL) o InfluxDB (TSDB)?
+Visión: ¿Cámaras RTSP/USB/GigE? ¿GPU disponible?
+Requisitos de latencia y tasas de escaneo (ms).
+Scaffold: Si te parece, preparo esqueleto FastAPI + Redis + Postgres + front vacío, con modelo de tag, alarmas básicas y WebSocket.
+Entorno: Puedo generarte docker-compose.yml, pyproject.toml y módulos base, listos para Python 3.10.12 en Ubuntu 22.04.
+¿Prefieres TimescaleDB o InfluxDB? ¿Qué PLCs y cámaras debes soportar primero y cuál es el objetivo de latencia/escaneo? Con eso, arranco el esqueleto del proyecto y dejamos todo corriendo en contenedores o en tu venv.
+
+bases de datos, deben totalmente gratuitas y muy ligeras,
+plc vamos a tener la posibilidad de conectar a varias marcas , pero comenzaremos con siemens lib snap7 ( simulando siempre un s7-1200)
+vamos a conectar una camara web usb y una camara ip (al final , mas avanzado)
+
+que te parece primero documentar todo el esqueleto, + tecnologias a utilizar + diagramas de flujo de aplicacion + requeriments.txt + Manual de aprendizaje para desarrolar esta app ?
+
+
+He creado la documentación inicial, el esqueleto mínimo y un requirements ligero, ajustados a tus restricciones (DB gratis y muy ligera: SQLite; PLC Siemens con snap7; cámara USB primero).
+
+Qué entregué
+
+README.md:1: resumen del proyecto, quickstart, estructura y cómo levantar la API.
+requirements.txt:1: librerías mínimas y gratuitas (FastAPI, SQLAlchemy/SQLite, snap7, OpenCV headless).
+docs/arquitectura.md:1: arquitectura propuesta, tecnologías, modelo de datos, flujos (mermaid), decisiones clave.
+docs/diagramas.md:1: diagramas de flujo para escaneo de tags, WebSocket, alarmas, visión.
+docs/manual_aprendizaje.md:1: guía paso a paso (entorno, FastAPI+WS, SQLite, snap7, OpenCV, EventBus).
+Esqueleto de código para ubicar piezas:
+app_v1/api/server.py:1: FastAPI con /health y WebSocket “hola mundo”.
+app_v1/core/db.py:1 y app_v1/core/models.py:1: SQLite + SQLAlchemy con Tag y Sample.
+app_v1/drivers/snap7_client.py:1: cliente básico S7 (conectar/leer DB).
+app_v1/vision/camera.py:1: wrapper simple de cámara USB con OpenCV.
+Tecnologías Clave
+
+Backend: FastAPI + Uvicorn (ASGI).
+DB: SQLite + SQLAlchemy (sin servidores externos; muy ligero).
+PLC: python-snap7 para S7-1200 (con ejemplo de servidor simulado).
+Visión: opencv-python-headless + numpy (USB; RTSP luego).
+Tiempo real: WebSocket nativo (sin Redis en MVP; asyncio.Queue interno).
+Opcional a futuro: Redis para escalado de eventos, Auth/JWT/OIDC, métricas Prometheus.
+Siguientes pasos propuestos
+
+Implementar el motor de tags (scan scheduler + deadband + persistencia) en app_v1/core/tags.py.
+Exponer histórico paginado (REST) y stream en vivo (WS) para un conjunto de tags.
+Añadir ejemplo de simulación S7 y script de demo de cámara con publicación a WS.
+Especificar formatos de alarmas y su ciclo de vida (ACK/Shelve) y endpoints de ack.
+¿Quieres que avance con el “motor de tags” (lectura periódica con python-snap7, deadband y escritura en SQLite), más el WS de suscripción a tags? Si confirmas, lo implemento sobre esta base.
+
+15 files changed
++609
+-0
+
+Undo
+
+View changes
+README.md
++43
+-0
+
+__init__.py
++9
+-0
+
+__init__.py
++2
+-0
+
+server.py
++16
+-0
+
+__init__.py
++2
+-0
+
+db.py
++12
+-0
+
+models.py
++26
+-0
+
+__init__.py
++2
+-0
+
+snap7_client.py
++48
+-0
+
+__init__.py
++2
+-0
+
+camera.py
++47
+-0
+
+arquitectura.md
++125
+-0
+
+diagramas.md
++53
+-0
+
+# Diagramas de flujo — SCADA Ligero
+## Flujo: Escaneo de Tags (S7-1200)
+```mermaid
+flowchart TD
+  A[Scheduler asyncio] --> B{Tick scan_ms}
+  B -->|sí| C[Leer bloque DB con snap7]
+  C --> D[Parseo y mapping a tipos]
+  D --> E{Deadband/Histeresis}
+  E -->|cambia| F[Publicar en EventBus]
+  F --> G[Persistir en SQLite]
+  F --> H[Emitir por WebSocket]
+  E -->|no cambia| I[Ignorar]
+  B -->|no| A
+```
+## Flujo: WebSocket hacia UI
+```mermaid
+sequenceDiagram
+  participant UI
+  participant WS as WS Backend
+  participant BUS as EventBus
+  UI->>WS: conectar (suscripción a tags)
+  BUS-->>WS: tag_update(tag, value, ts)
+  WS-->>UI: delta JSON (compresión opcional)
+```
+## Flujo: Alarmas
+```mermaid
+flowchart LR
+  U[Update de Tag] --> C{Condición alarma}
+  C -->|true| A[Activar]
+  A --> L[Log evento]
+  A --> N[Notificar a UI]
+  N --> K{ACK de operador}
+  K -->|ACK| R[Transición a Acknowledged]
+  C -->|false| Z[Sin cambios]
+```
+## Flujo: Visión (USB)
+```mermaid
+flowchart LR
+  VC[cv2.VideoCapture] --> OP[Operadores: blur/threshold]
+  OP --> RES[Features/Métricas]
+  RES --> BUS[EventBus]
+  BUS --> WS[WebSocket]
+  RES --> DB[(SQLite)]
+```
+manual_aprendizaje.md
++196
+-0
+
+requirements.txt
++26
+-0
+
+Antes del Plc , vamos a centranos en el servidor / servicios / navegacion / diseño de pagina / generacion de arbol de navegacion / controles de usuario / login , etc
+
+
+I’m going to add lightweight auth (cookies), user/role models, navigation service, and basic Jinja templates with a navbar. Then I’ll wire these into FastAPI.
+
+Edited
+requirements.txt
++8
+
+Created
+settings.py
++21
+
+Edited
+models.py
++9
+
+Created
+security.py
++42
+
+Created
+bootstrap.py
++27
+
+Created
+navigation.py
++18
+
+Edited
+server.py
++105
+-3
+
+Created
+base.html
++35
+
+Created
+login.html
++23
+
+Created
+dashboard.html
++6
+
+Created
+page.html
++6
+
+

@@ -1,0 +1,381 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>{{ title }}</h2>
+
+{% if msg %}<div class="notice" style="background:#064e3b;color:#d1fae5;padding:8px 10px;border-radius:6px;margin-bottom:12px;">{{ msg }}</div>{% endif %}
+{% if err %}<div class="notice" style="background:#7f1d1d;color:#fecaca;padding:8px 10px;border-radius:6px;margin-bottom:12px;">{{ err }}</div>{% endif %}
+
+<nav class="tabs" style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+  <a href="#general" class="tab">General</a>
+  <a href="#session" class="tab">Sesión</a>
+  <a href="#plc" class="tab">PLC</a>
+  <a href="#theme" class="tab">Theme</a>
+  <a href="#tags" class="tab">Tags</a>
+  <a href="#alarms" class="tab">Alarmas</a>
+  <a href="#system" class="tab">Sistema</a>
+  <a href="#user" class="tab">Usuario</a>
+  <!-- Futuro: Alarmas, Historian, Visión -->
+  <style>
+    .tab { padding:6px 10px; border:1px solid #334155; border-radius:8px; text-decoration:none; color:inherit; }
+    .tab:hover { background:#1f2937; }
+    form .row { display:flex; gap:12px; flex-wrap:wrap; }
+    form label { display:block; color:#9ca3af; margin-top:8px; }
+    form input, form select { padding:8px 10px; background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:6px; }
+    form button { margin-top:12px; padding:8px 12px; background:#22c55e; color:#052e16; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { border-bottom:1px solid #1f2937; padding:6px 8px; text-align:left; }
+  </style>
+</nav>
+
+<section id="general" style="margin-bottom:24px;">
+  <h3>General</h3>
+  <form method="post" action="/settings/general">
+    <div class="row">
+      <div>
+        <label>Nombre de la app</label>
+        <input type="text" name="app_name" value="{{ app_name }}" required />
+      </div>
+      <div>
+        <label>Debug</label>
+        <select name="debug">
+          <option value="false" {% if not debug %}selected{% endif %}>No</option>
+          <option value="true" {% if debug %}selected{% endif %}>Sí</option>
+        </select>
+      </div>
+    </div>
+    <button type="submit">Guardar</button>
+  </form>
+  <p style="color:#9ca3af;margin-top:6px;">Aplicado al vuelo (el título se actualiza sin reinicio).</p>
+</section>
+
+<section id="theme" style="margin-bottom:24px;">
+  <h3>Tema (colores y tipografía)</h3>
+  <form method="post" action="/settings/theme">
+    <div class="row">
+      <div>
+        <label>Fondo (bg)</label>
+        <input type="color" name="theme_bg" value="{{ theme_bg }}" />
+      </div>
+      <div>
+        <label>Panel</label>
+        <input type="color" name="theme_panel" value="{{ theme_panel }}" />
+      </div>
+      <div>
+        <label>Texto</label>
+        <input type="color" name="theme_text" value="{{ theme_text }}" />
+      </div>
+      <div>
+        <label>Muted</label>
+        <input type="color" name="theme_muted" value="{{ theme_muted }}" />
+      </div>
+      <div>
+        <label>Acento</label>
+        <input type="color" name="theme_accent" value="{{ theme_accent }}" />
+      </div>
+      <div style="min-width:260px;flex:2;">
+        <label>Fuente</label>
+        <select name="theme_font" id="theme_font" style="min-width:260px;">
+          <option value="{{ theme_font }}" selected>Actual ({{ theme_font }})</option>
+          <option value="system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, 'Helvetica Neue', Arial, 'Noto Sans', sans-serif">System UI (recomendado)</option>
+          <option value="Segoe UI, Tahoma, Geneva, Verdana, sans-serif">Segoe UI (Windows)</option>
+          <option value="Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif">Roboto (Android/Chrome)</option>
+          <option value="Ubuntu, 'Noto Sans', Arial, sans-serif">Ubuntu</option>
+          <option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica Neue (macOS)</option>
+          <option value="Arial, Helvetica, sans-serif">Arial</option>
+          <option value="Verdana, Geneva, Tahoma, sans-serif">Verdana</option>
+          <option value="Tahoma, Verdana, Segoe UI, sans-serif">Tahoma</option>
+          <option value="Georgia, 'Times New Roman', Times, serif">Georgia (serif)</option>
+          <option value="'Courier New', Courier, monospace">Courier New (monospace)</option>
+        </select>
+      </div>
+    </div>
+    <button type="submit">Guardar tema</button>
+  </form>
+  <form method="post" action="/settings/theme" style="margin-top:8px;">
+    <input type="hidden" name="theme_bg" value="{{ def_theme_bg }}" />
+    <input type="hidden" name="theme_panel" value="{{ def_theme_panel }}" />
+    <input type="hidden" name="theme_text" value="{{ def_theme_text }}" />
+    <input type="hidden" name="theme_muted" value="{{ def_theme_muted }}" />
+    <input type="hidden" name="theme_accent" value="{{ def_theme_accent }}" />
+    <input type="hidden" name="theme_font" value="{{ def_theme_font }}" />
+    <button type="submit" class="btn secondary">Restablecer tema por defecto</button>
+  </form>
+  <p style="color:#9ca3af;margin-top:6px;">Se aplica al instante (no requiere reinicio).</p>
+  <div style="margin-top:10px; border:1px dashed #334155; border-radius:8px; padding:10px;">
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <span style="display:inline-flex; align-items:center; gap:6px;">BG <span style="display:inline-block;width:18px;height:18px;background:{{ theme_bg }}; border-radius:4px;"></span></span>
+      <span style="display:inline-flex; align-items:center; gap:6px;">Panel <span style="display:inline-block;width:18px;height:18px;background:{{ theme_panel }}; border-radius:4px;"></span></span>
+      <span style="display:inline-flex; align-items:center; gap:6px;">Texto <span style="display:inline-block;width:18px;height:18px;background:{{ theme_text }}; border-radius:4px; border:1px solid #334155;"></span></span>
+      <span style="display:inline-flex; align-items:center; gap:6px;">Muted <span style="display:inline-block;width:18px;height:18px;background:{{ theme_muted }}; border-radius:4px;"></span></span>
+      <span style="display:inline-flex; align-items:center; gap:6px;">Acento <span style="display:inline-block;width:18px;height:18px;background:{{ theme_accent }}; border-radius:4px;"></span></span>
+      <span style="display:inline-flex; align-items:center; gap:6px;">Fuente <span style="font-family: {{ theme_font }}; background:#111827; padding:2px 6px; border-radius:4px;">Aa Bb Cc 123</span></span>
+    </div>
+  </div>
+  
+</section>
+
+<section id="alarms" style="margin-bottom:24px;">
+  <h3>Alarmas</h3>
+  <form method="post" action="/settings/alarms/add">
+    <div class="row">
+      <div>
+        <label>Tag</label>
+        <select name="tag_id">
+          {% for t in tags %}
+          <option value="{{ t.id }}">{{ t.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label>Tipo</label>
+        <select name="type">
+          <option value="high">high</option>
+          <option value="low">low</option>
+          <option value="bool_true">bool_true</option>
+        </select>
+      </div>
+      <div>
+        <label>Umbral</label>
+        <input type="number" step="0.01" name="threshold" />
+      </div>
+      <div>
+        <label>Prioridad</label>
+        <input type="number" min="1" max="5" name="priority" value="3" />
+      </div>
+      <div>
+        <label>Deadband</label>
+        <input type="number" step="0.01" name="deadband" value="0.0" />
+      </div>
+      <div style="align-self:end;">
+        <label>&nbsp;</label>
+        <input type="checkbox" name="enable" checked data-help="Activa esta alarma para evaluar la condición y notificar su estado." /> habilitar
+      </div>
+    </div>
+    <button type="submit">Agregar</button>
+  </form>
+
+  <table style="margin-top:12px;">
+    <thead>
+      <tr><th>ID</th><th>Tag</th><th>Tipo</th><th>Umbral</th><th>Prioridad</th><th>Deadband</th><th>Enable</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for a in alarms %}
+      <tr>
+        <td>{{ a.id }}</td>
+        <td>{{ a.tag_id }}</td>
+        <td>{{ a.type }}</td>
+        <td>{{ a.threshold }}</td>
+        <td>{{ a.priority }}</td>
+        <td>{{ a.deadband }}</td>
+        <td>{{ 'Sí' if a.enable else 'No' }}</td>
+        <td>
+          <form method="post" action="/settings/alarms/{{ a.id }}/delete" onsubmit="return confirm('Eliminar alarma #{{ a.id }}?');">
+            <button type="submit" style="background:#ef4444;color:#fff;">Eliminar</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section id="system" style="margin-bottom:24px;">
+  <h3>Sistema (Import/Export)</h3>
+  <div class="row">
+    <div>
+      <a class="tab" href="/settings/export" target="_blank">Exportar JSON</a>
+    </div>
+  </div>
+  <form method="post" action="/settings/import">
+    <label>Importar JSON (pegar contenido)</label>
+    <textarea name="payload" rows="8" style="width:100%;background:#0f172a;color:#e5e7eb;border:1px solid #334155;border-radius:6px;padding:8px;" placeholder='{"settings":{...},"tags":[...],"alarms":[...]}'></textarea>
+    <button type="submit">Importar</button>
+  </form>
+  <p style="color:#9ca3af;margin-top:6px;">La importación actualiza/crea Tags por nombre y agrega Alarmas.</p>
+</section>
+
+<section id="session" style="margin-bottom:24px;">
+  <h3>Sesión y seguridad</h3>
+  <form method="post" action="/settings/session">
+    <div class="row">
+      <div>
+        <label>TTL de sesión (segundos)</label>
+        <input type="number" min="60" step="60" name="session_ttl_seconds" value="{{ session_ttl_seconds }}" required />
+      </div>
+      <div>
+        <label>Clave secreta (opcional para rotar)</label>
+        <input type="text" name="secret_key" placeholder="(dejar vacío para no cambiar)" />
+      </div>
+    </div>
+    <button type="submit">Guardar</button>
+  </form>
+  <p style="color:#9ca3af;margin-top:6px;">Cambiar la clave fuerza invalidación de sesiones previas.</p>
+</section>
+
+<section id="plc" style="margin-bottom:24px;">
+  <h3>Conexión PLC (Siemens)</h3>
+  <form method="post" action="/settings/plc">
+    <div class="row">
+      <div>
+        <label>Host/IP</label>
+        <input type="text" name="plc_host" value="{{ plc_host }}" required />
+      </div>
+      <div>
+        <label>Rack</label>
+        <input type="number" name="plc_rack" value="{{ plc_rack }}" />
+      </div>
+      <div>
+        <label>Slot</label>
+        <input type="number" name="plc_slot" value="{{ plc_slot }}" />
+      </div>
+      <div>
+        <label>Puerto TCP</label>
+        <input type="number" name="plc_port" value="{{ plc_port }}" />
+      </div>
+      <div>
+        <label>Timeout (ms)</label>
+        <input type="number" name="plc_timeout_ms" value="{{ plc_timeout_ms }}" />
+      </div>
+    </div>
+    <button type="submit">Guardar</button>
+    <a href="#" onclick="testPLC();return false;" class="tab">Probar conexión</a>
+    <div style="margin-top:8px;">
+      <label>Leer path (opcional)</label>
+      <input type="text" id="plc_path_test" placeholder="Ej: DB1.DBD0" style="width:240px;" />
+      <a href="#" onclick="testRead();return false;" class="tab">Probar lectura</a>
+    </div>
+  </form>
+  <div id="plc_result" style="margin-top:8px;color:#9ca3af;"></div>
+  <script>
+    async function testPLC(){
+      const res = await fetch('/api/plc/test');
+      const j = await res.json();
+      const el = document.getElementById('plc_result');
+      if(j.ok){ el.textContent = 'Conexión OK'; el.style.color = '#a7f3d0'; }
+      else { el.textContent = 'Fallo: ' + (j.error || 'desconocido'); el.style.color = '#fecaca'; }
+    }
+    async function testRead(){
+      const path = document.getElementById('plc_path_test').value.trim();
+      if(!path){ alert('Ingrese path'); return; }
+      const res = await fetch('/api/plc/test?'+new URLSearchParams({ path }));
+      const j = await res.json();
+      const el = document.getElementById('plc_result');
+      if(j.ok){ el.textContent = 'Lectura OK ('+(j.len||'?')+' bytes)'; el.style.color = '#a7f3d0'; }
+      else { el.textContent = 'Fallo lectura: ' + (j.error || 'desconocido'); el.style.color = '#fecaca'; }
+    }
+  </script>
+</section>
+
+<section id="tags" style="margin-bottom:24px;">
+  <h3>Tags</h3>
+  <div style="margin-bottom:8px;">
+    <a class="tab" href="/settings/tags/export_csv">Exportar Tags CSV</a>
+  </div>
+  <form method="post" action="/settings/tags/add">
+    <div class="row">
+      <div>
+        <label>Nombre</label>
+        <input type="text" name="name" required />
+      </div>
+      <div>
+        <label>Path</label>
+        <input type="text" name="path" placeholder="DB1.DBW0 o similar" required />
+      </div>
+      <div>
+        <label>Datatype</label>
+        <select name="datatype">
+          <option>int</option>
+          <option>float</option>
+          <option>bool</option>
+          <option>str</option>
+        </select>
+      </div>
+      <div>
+        <label>Scan (ms)</label>
+        <input type="number" name="scan_ms" value="500" />
+      </div>
+      <div>
+        <label>Deadband</label>
+        <input type="number" step="0.01" name="deadband" value="0.0" />
+      </div>
+      <div>
+        <label>Unidad (EU)</label>
+        <input type="text" name="eu" placeholder="Ej: °C, bar, %" />
+      </div>
+      <div>
+        <label>Escala mult</label>
+        <input type="number" step="0.001" name="scale_mult" value="1.0" />
+      </div>
+      <div>
+        <label>Escala offset</label>
+        <input type="number" step="0.001" name="scale_offset" value="0.0" />
+      </div>
+      <div>
+        <label>Eng min</label>
+        <input type="number" step="0.001" name="eng_min" />
+      </div>
+      <div>
+        <label>Eng max</label>
+        <input type="number" step="0.001" name="eng_max" />
+      </div>
+      <div style="align-self:end;">
+        <label>&nbsp;</label>
+        <input type="checkbox" name="enable" checked data-help="Habilita el escaneo de este tag y el guardado de muestras." /> habilitar
+      </div>
+    </div>
+    <button type="submit">Agregar</button>
+  </form>
+
+  <table style="margin-top:12px;">
+    <thead>
+      <tr><th>ID</th><th>Nombre</th><th>Path</th><th>Tipo</th><th>EU</th><th>Escala</th><th>Rango</th><th>Scan</th><th>Deadband</th><th>Enable</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for t in tags %}
+      <tr>
+        <td>{{ t.id }}</td>
+        <td>{{ t.name }}</td>
+        <td>{{ t.path }}</td>
+        <td>{{ t.datatype }}</td>
+        <td>{{ t.eu or '' }}</td>
+        <td>{{ (t.scale_mult or 1.0) }} x + {{ (t.scale_offset or 0.0) }}</td>
+        <td>{% if t.eng_min is not none or t.eng_max is not none %}{{ t.eng_min if t.eng_min is not none else '' }} .. {{ t.eng_max if t.eng_max is not none else ''}}{% else %}-{% endif %}</td>
+        <td>{{ t.scan_ms }}</td>
+        <td>{{ t.deadband }}</td>
+        <td>{{ 'Sí' if t.enable else 'No' }}</td>
+        <td>
+          <div style="display:flex; gap:6px;">
+            <a class="btn secondary" href="/settings/tags/{{ t.id }}/edit">Editar</a>
+            <form method="post" action="/settings/tags/{{ t.id }}/delete" onsubmit="return confirm('Eliminar tag {{ t.name }}?');">
+              <button type="submit" style="background:#ef4444;color:#fff;">Eliminar</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section id="user" style="margin-bottom:24px;">
+  <h3>Usuario (admin)</h3>
+  <form method="post" action="/settings/user/password">
+    <div class="row">
+      <div>
+        <label>Contraseña actual</label>
+        <input type="password" name="current_password" required />
+      </div>
+      <div>
+        <label>Nueva contraseña</label>
+        <input type="password" name="new_password" required />
+      </div>
+      <div>
+        <label>Confirmar nueva</label>
+        <input type="password" name="confirm_password" required />
+      </div>
+    </div>
+    <button type="submit">Actualizar</button>
+  </form>
+</section>
+
+{% endblock %}

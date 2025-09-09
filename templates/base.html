@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{ title }} - {{ request.app.title if request and request.app else 'SCADA' }}</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <style>
+      /* Overrides de tema desde settings (CSS variables) */
+      :root {
+        --bg: {{ settings.theme_bg }};
+        --panel: {{ settings.theme_panel }};
+        --text: {{ settings.theme_text }};
+        --muted: {{ settings.theme_muted }};
+        --accent: {{ settings.theme_accent }};
+      }
+      body {
+        font-family: {{ settings.theme_font }};
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">{{ request.app.title if request and request.app else 'SCADA' }}</div>
+      {% if user %}
+      <nav class="user">
+        <span>{{ user.username }} ({{ user.role }})</span>
+        <a href="/logout">Salir</a>
+      </nav>
+      {% endif %}
+    </header>
+    <div class="layout">
+      {% if nav %}
+      <aside class="sidebar">
+        <ul>
+          {% for item in nav %}
+          <li class="nav-item {% if active_path == item.path %}active{% endif %}"><a href="{{ item.path }}">{{ item.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </aside>
+      {% endif %}
+      <main class="content">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+
+    <!-- Tooltip para campos editables -->
+    <style>
+      .tip-bubble {
+        position: fixed;
+        z-index: 9999;
+        background: rgba(15, 23, 42, 0.95);
+        color: var(--text);
+        border: 1px solid #334155;
+        padding: 6px 8px;
+        border-radius: 6px;
+        font-size: 12px;
+        max-width: 320px;
+        pointer-events: none;
+        transform: translate(-50%, -120%);
+        white-space: nowrap;
+      }
+      @media (max-width: 600px){ .tip-bubble{ max-width: 220px; white-space: normal; } }
+    </style>
+    <script>
+      (function(){
+        const bubble = document.createElement('div');
+        bubble.className = 'tip-bubble';
+        bubble.style.display = 'none';
+        document.body.appendChild(bubble);
+
+        let currentEl = null; let hideTo = null;
+
+        function getLabel(el){
+          if(!el) return null;
+          // label asociada por atributo for
+          if(el.id){
+            const byFor = document.querySelector(`label[for="${el.id}"]`);
+            if(byFor) return byFor.textContent.trim();
+          }
+          // label dentro del mismo contenedor (arriba del control)
+          const box = el.closest('div');
+          if(box){
+            const inline = box.querySelector(':scope > label');
+            if(inline && inline.textContent.trim() && inline.textContent.trim() !== '\u00a0'){
+              return inline.textContent.trim();
+            }
+          }
+          return null;
+        }
+
+        function getTip(el){
+          if(!el) return '';
+          const tip = el.getAttribute('data-help');
+          if(tip) return tip;
+          const title = el.getAttribute('title');
+          if(title) return title;
+          if(el.matches('input, select, textarea')){
+            const lab = getLabel(el);
+            const type = (el.getAttribute('type')||'').toLowerCase();
+            if(type === 'checkbox'){
+              return lab ? `Activa/Desactiva: ${lab}` : 'Activa o desactiva esta opción';
+            }
+            if(el.tagName === 'SELECT'){
+              return lab ? `Selecciona: ${lab}` : 'Selecciona un valor';
+            }
+            if(['text','number','password','email','search','url','tel'].includes(type) || el.tagName==='TEXTAREA' || type===''){
+              if(lab) return `Editar: ${lab}`;
+              const ph = el.getAttribute('placeholder'); if(ph) return ph;
+              const nm = el.getAttribute('name'); if(nm) return `Editar: ${nm}`;
+              return 'Editar valor';
+            }
+          }
+          return '';
+        }
+
+        function showTip(el, x, y){
+          const txt = getTip(el);
+          if(!txt){ bubble.style.display='none'; return; }
+          // Evitar tooltip nativo si usamos 'title'
+          if(el.hasAttribute('title')){
+            el.setAttribute('data-title-original', el.getAttribute('title'));
+            el.removeAttribute('title');
+          }
+          bubble.textContent = txt;
+          bubble.style.left = (x+12)+'px';
+          bubble.style.top = (y-12)+'px';
+          bubble.style.display = 'block';
+        }
+
+        function hideTip(){
+          bubble.style.display = 'none';
+          if(currentEl && currentEl.hasAttribute('data-title-original')){
+            currentEl.setAttribute('title', currentEl.getAttribute('data-title-original'));
+            currentEl.removeAttribute('data-title-original');
+          }
+        }
+
+        document.addEventListener('mouseover', (ev)=>{
+          // Solo campos editables
+          const el = ev.target.closest('select, input:not([type="hidden"]), textarea');
+          currentEl = el || null;
+          if(currentEl) showTip(currentEl, ev.clientX, ev.clientY);
+          else hideTip();
+        });
+        document.addEventListener('mousemove', (ev)=>{
+          if(!currentEl) return;
+          showTip(currentEl, ev.clientX, ev.clientY);
+        });
+        document.addEventListener('mouseout', (ev)=>{
+          if(!ev.relatedTarget || !ev.currentTarget) hideTip();
+        });
+        document.addEventListener('scroll', hideTip, true);
+      })();
+    </script>
+  </body>
+</html>

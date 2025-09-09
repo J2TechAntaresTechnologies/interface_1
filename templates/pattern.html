@@ -1,0 +1,525 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+  <span>Patrón (Visión)</span>
+  <span class="muted" id="status"></span>
+  <style>
+    .grid { display:grid; grid-template-columns: repeat(12, 1fr); gap:12px; }
+    .card { grid-column: span 6; background:#0b1220; border:1px solid #1f2937; border-radius:12px; padding:14px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex:1 1 160px; }
+    label { display:block; color:#9ca3af; margin:6px 0; }
+    input, select { width:100%; padding:8px 10px; background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:6px; }
+    .btn { padding:8px 12px; background:#22c55e; color:#052e16; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+    .btn.secondary { background:#1f2937; color:#e5e7eb; }
+    .muted { color:#9ca3af; }
+    canvas, img, video { max-width:100%; border-radius:8px; border:1px solid #1f2937; background:#0f172a; }
+  </style>
+</h2>
+
+<div class="grid">
+  <div class="card">
+    <h3 style="margin-top:0;">1) Cargar imagen de patrón</h3>
+    <div class="row">
+      <div>
+        <label>Imagen</label>
+        <input type="file" id="file" accept="image/*" />
+        <div id="fileInfo" class="muted"></div>
+      </div>
+      <div>
+        <label>Modo</label>
+        <select id="mode">
+          <option value="canny">Canny (bordes)</option>
+          <option value="thresh">Umbral (binario)</option>
+        </select>
+      </div>
+      <div>
+        <label>Blur (px): <span id="blurVal">5</span></label>
+        <input type="range" id="blur" value="5" min="0" max="21" step="1" />
+      </div>
+      <div class="canny">
+        <label>Canny t1: <span id="c1Val">50</span></label>
+        <input type="range" id="canny1" value="50" min="0" max="255" step="1" />
+      </div>
+      <div class="canny">
+        <label>Canny t2: <span id="c2Val">150</span></label>
+        <input type="range" id="canny2" value="150" min="0" max="255" step="1" />
+      </div>
+      <div class="thresh" style="display:none;">
+        <label>Threshold: <span id="threshVal">128</span></label>
+        <input type="range" id="thresh" value="128" min="0" max="255" step="1" />
+      </div>
+      <div class="thresh" style="display:none;align-self:end;">
+        <label>&nbsp;</label>
+        <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="invert" /> invertir</label>
+      </div>
+      <div>
+        <label>Área mínima: <span id="minAreaVal">200</span></label>
+        <input type="range" id="min_area" value="200" min="0" max="50000" step="100" />
+      </div>
+      <div style="align-self:end;">
+        <label>&nbsp;</label>
+        <button id="btnUpload" class="btn">Extraer patrón</button>
+        <button id="btnClear" class="btn secondary">Limpiar</button>
+        <a class="btn secondary" href="/api/pattern/mask.png" target="_blank" title="Descarga la máscara del patrón como PNG">Capturar PNG</a>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <div>
+        <div class="muted">Vista del patrón (contorno detectado)</div>
+        <img id="preview" alt="preview" />
+      </div>
+      <div>
+        <div class="muted">Metadatos</div>
+        <div id="meta" class="muted">Sin patrón</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="liveCard">
+    <h3 style="margin-top:0;">2) Comparación en vivo (webcam)</h3>
+    <div class="row">
+      <div>
+        <button id="btnStart" class="btn secondary">Iniciar cámara</button>
+        <button id="btnStop" class="btn secondary">Detener</button>
+        <button id="btnCapture" class="btn">Capturar patrón</button>
+      </div>
+      <div>
+        <label>Modo</label>
+        <select id="modeLive">
+          <option value="canny">Canny</option>
+          <option value="thresh">Umbral</option>
+        </select>
+      </div>
+      <div>
+        <label>Blur: <span id="blurLiveVal">5</span></label>
+        <input type="range" id="blurLive" value="5" min="0" max="21" step="1" />
+      </div>
+      <div class="cannyL">
+        <label>Canny t1: <span id="c1LiveVal">50</span></label>
+        <input type="range" id="c1Live" value="50" min="0" max="255" step="1" />
+      </div>
+      <div class="cannyL">
+        <label>Canny t2: <span id="c2LiveVal">150</span></label>
+        <input type="range" id="c2Live" value="150" min="0" max="255" step="1" />
+      </div>
+      <div class="threshL" style="display:none;">
+        <label>Threshold: <span id="thrLiveVal">128</span></label>
+        <input type="range" id="thrLive" value="128" min="0" max="255" step="1" />
+      </div>
+      <div class="threshL" style="display:none;align-self:end;">
+        <label>&nbsp;</label>
+        <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="invLive" /> invertir</label>
+      </div>
+      <div>
+        <label>Área mínima: <span id="minAreaLiveVal">200</span></label>
+        <input type="range" id="minAreaLive" value="200" min="0" max="50000" step="100" />
+      </div>
+      <div>
+        <label>Erode: <span id="erodeLiveVal">0</span></label>
+        <input type="range" id="erodeLive" value="0" min="0" max="10" step="1" />
+      </div>
+      <div>
+        <label>Dilate: <span id="dilateLiveVal">0</span></label>
+        <input type="range" id="dilateLive" value="0" min="0" max="10" step="1" />
+      </div>
+      <div>
+        <label>Contraste (α): <span id="alphaLiveVal">1.0</span></label>
+        <input type="range" id="alphaLive" value="1.0" min="0.1" max="3.0" step="0.1" />
+      </div>
+      <div>
+        <label>Brillo (β): <span id="betaLiveVal">0</span></label>
+        <input type="range" id="betaLive" value="0" min="-100" max="100" step="5" />
+      </div>
+      <div>
+        <label>Tolerancia (umbral %): <span id="tolVal">80</span></label>
+        <input type="range" id="tol" value="80" min="0" max="100" step="1" />
+      </div>
+      <div>
+        <label>Comparación</label>
+        <select id="compareMode">
+          <option value="shape">Forma (Hu)</option>
+          <option value="mask_iou">Máscara (IoU)</option>
+        </select>
+      </div>
+      <div style="align-self:end;">
+        <label>&nbsp;</label>
+        <label style="display:flex;align-items:center;gap:6px;" title="Escribe resultados en CSV local">
+          <input type="checkbox" id="logCsv" /> Log CSV
+        </label>
+      </div>
+      <div>
+        <label>Tamaño vista: <span id="viewScaleVal">1.00x</span></label>
+        <input type="range" id="viewScale" value="1" min="1" max="3" step="0.25" />
+      </div>
+      <div style="align-self:end;">
+        <label>&nbsp;</label>
+        <button id="btnFullscreen" class="btn secondary" title="Pantalla completa">Pantalla completa</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <div style="flex:1 1 320px;">
+        <video id="video" autoplay playsinline muted width="320" height="240"></video>
+      </div>
+      <div style="flex:1 1 320px;">
+        <canvas id="overlay" width="320" height="240"></canvas>
+      </div>
+      <div style="flex:1 1 320px;">
+        <div class="muted">Previsualización máscara</div>
+        <img id="maskPreview" />
+        <div style="margin-top:6px;display:flex;gap:8px;">
+          <button id="btnMaskPreview" class="btn secondary">Previsualizar máscara</button>
+          <a href="/api/pattern/log.csv" target="_blank" class="btn secondary">Descargar CSV</a>
+          <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="autoPreview" /> Auto
+          </label>
+        </div>
+      </div>
+      <div style="flex:1 1 320px;">
+        <div class="muted" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span>Superposición patrón + frame</span>
+          <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" id="usePatternParams" /> Usar parámetros del patrón
+          </label>
+        </div>
+        <img id="overlayBlend" />
+        <div class="muted" style="font-size:12px;margin-top:6px;">
+          Leyenda: <span style="color:#22c55e;">verde</span>=patrón, <span style="color:#e879f9;">magenta</span>=máscara frame, <span style="color:#67e8f9;">cian</span>=contorno patrón
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:8px;">
+      <span class="muted">Similitud:</span>
+      <span id="sim" style="font-weight:700; font-size:18px;">—</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  const statusEl = document.getElementById('status');
+  const file = document.getElementById('file');
+  const mode = document.getElementById('mode');
+  const blur = document.getElementById('blur');
+  const canny1 = document.getElementById('canny1');
+  const canny2 = document.getElementById('canny2');
+  const thresh = document.getElementById('thresh');
+  const invert = document.getElementById('invert');
+  const min_area = document.getElementById('min_area');
+  const btnUpload = document.getElementById('btnUpload');
+  const btnClear = document.getElementById('btnClear');
+  const preview = document.getElementById('preview');
+  const fileInfo = document.getElementById('fileInfo');
+  const meta = document.getElementById('meta');
+
+  const modeLive = document.getElementById('modeLive');
+  const blurLive = document.getElementById('blurLive');
+  const c1Live = document.getElementById('c1Live');
+  const c2Live = document.getElementById('c2Live');
+  const thrLive = document.getElementById('thrLive');
+  const invLive = document.getElementById('invLive');
+  const minAreaLive = document.getElementById('minAreaLive');
+  const erodeLive = document.getElementById('erodeLive');
+  const dilateLive = document.getElementById('dilateLive');
+  const alphaLive = document.getElementById('alphaLive');
+  const betaLive = document.getElementById('betaLive');
+  const tol = document.getElementById('tol');
+  const compareMode = document.getElementById('compareMode');
+  const logCsv = document.getElementById('logCsv');
+  const btnStart = document.getElementById('btnStart');
+  const btnStop = document.getElementById('btnStop');
+  const video = document.getElementById('video');
+  const overlay = document.getElementById('overlay');
+  const sim = document.getElementById('sim');
+  const btnMaskPreview = document.getElementById('btnMaskPreview');
+  const maskPreview = document.getElementById('maskPreview');
+  const autoPreview = document.getElementById('autoPreview');
+  const overlayBlend = document.getElementById('overlayBlend');
+  const usePatternParams = document.getElementById('usePatternParams');
+  const viewScale = document.getElementById('viewScale');
+  const viewScaleVal = document.getElementById('viewScaleVal');
+  const btnFullscreen = document.getElementById('btnFullscreen');
+  const liveCard = document.getElementById('liveCard');
+  let maskPreviewTimer = null, previewBusy = false;
+
+  function updateModeUI(){
+    const isThresh = (mode.value === 'thresh');
+    document.querySelectorAll('.canny').forEach(e=> e.style.display = isThresh ? 'none' : 'block');
+    document.querySelectorAll('.thresh').forEach(e=> e.style.display = isThresh ? 'block' : 'none');
+  }
+  function updateModeUILive(){
+    const isThresh = (modeLive.value === 'thresh');
+    document.querySelectorAll('.cannyL').forEach(e=> e.style.display = isThresh ? 'none' : 'block');
+    document.querySelectorAll('.threshL').forEach(e=> e.style.display = isThresh ? 'block' : 'none');
+  }
+  mode.addEventListener('change', updateModeUI);
+  modeLive.addEventListener('change', updateModeUILive);
+  updateModeUI(); updateModeUILive();
+
+  // Trackbars: sincronizar valores visibles en spans
+  function bindRangeByIds(rangeId, spanId){
+    const r = document.getElementById(rangeId);
+    const s = document.getElementById(spanId);
+    if(!r || !s) return;
+    const sync = ()=>{ s.textContent = r.value; };
+    r.addEventListener('input', sync);
+    sync();
+  }
+  [
+    ['blur','blurVal'], ['canny1','c1Val'], ['canny2','c2Val'], ['thresh','threshVal'], ['min_area','minAreaVal'],
+    ['blurLive','blurLiveVal'], ['c1Live','c1LiveVal'], ['c2Live','c2LiveVal'], ['thrLive','thrLiveVal'],
+    ['minAreaLive','minAreaLiveVal'], ['erodeLive','erodeLiveVal'], ['dilateLive','dilateLiveVal'],
+    ['alphaLive','alphaLiveVal'], ['betaLive','betaLiveVal'], ['tol','tolVal']
+  ].forEach(([a,b])=> bindRangeByIds(a,b));
+
+  async function refreshStatus(){
+    try{
+      const r = await fetch('/api/pattern/status');
+      const j = await r.json();
+      if(j.has_pattern){ meta.textContent = `Patrón cargado. Área=${Math.round(j.area)} bbox=[${j.bbox.x},${j.bbox.y},${j.bbox.w},${j.bbox.h}]`; }
+      else { meta.textContent = 'Sin patrón'; }
+    }catch{ meta.textContent = 'Estado no disponible'; }
+  }
+
+  btnUpload.addEventListener('click', async ()=>{
+    if(!file.files || !file.files[0]){ alert('Seleccione una imagen'); return; }
+    const fd = new FormData();
+    fd.append('file', file.files[0]);
+    fd.append('mode', mode.value);
+    fd.append('blur', blur.value);
+    fd.append('canny1', canny1.value);
+    fd.append('canny2', canny2.value);
+    fd.append('thresh', thresh.value);
+    fd.append('invert', invert.checked ? '1' : '0');
+    fd.append('min_area', min_area.value);
+    statusEl.textContent = 'Procesando...';
+    try{
+      const r = await fetch('/api/pattern/extract', { method:'POST', body: fd });
+      if(r.status === 403){ alert('No autorizado. Requiere rol operador o admin.'); statusEl.textContent=''; return; }
+      if(!r.ok){ const e = await r.text(); alert('Error: '+e); statusEl.textContent=''; return; }
+      const j = await r.json();
+      if(!j.ok){ alert(j.error || 'No se detectó contorno'); statusEl.textContent=''; return; }
+      preview.src = j.preview;
+      meta.textContent = `Patrón cargado. Área=${Math.round(j.area)} bbox=[${j.bbox.x},${j.bbox.y},${j.bbox.w},${j.bbox.h}]`;
+      statusEl.textContent = 'Patrón OK';
+    }catch{ statusEl.textContent='Error'; }
+  });
+
+  // Mostrar nombre/tamaño al seleccionar archivo
+  file.addEventListener('change', ()=>{
+    if(file.files && file.files[0]){
+      const f = file.files[0];
+      fileInfo.textContent = `${f.name} — ${Math.round(f.size/1024)} KB`;
+    } else {
+      fileInfo.textContent = '';
+    }
+  });
+
+  btnClear.addEventListener('click', async ()=>{
+    try{ await fetch('/api/pattern/clear', { method:'POST' }); }catch{}
+    preview.removeAttribute('src'); sim.textContent='—';
+    meta.textContent='Sin patrón';
+  });
+
+  // Webcam live
+  let stream, timer, busy=false;
+  const oc = overlay.getContext('2d');
+  // ROI con el mouse
+  let roi = null, dragging=false, sx=0, sy=0;
+  overlay.addEventListener('mousedown', (e)=>{
+    const r = overlay.getBoundingClientRect();
+    dragging = true; sx = e.clientX - r.left; sy = e.clientY - r.top; roi = {x:sx,y:sy,w:1,h:1};
+  });
+  overlay.addEventListener('mousemove', (e)=>{
+    if(!dragging) return; const r = overlay.getBoundingClientRect(); const x=e.clientX-r.left, y=e.clientY-r.top;
+    roi = { x: Math.min(sx,x), y: Math.min(sy,y), w: Math.abs(x-sx), h: Math.abs(y-sy) };
+    drawOverlay();
+    scheduleMaskPreview();
+  });
+  overlay.addEventListener('mouseup', ()=>{ dragging=false; });
+  function drawOverlay(){
+    oc.drawImage(video, 0, 0, overlay.width, overlay.height);
+    if(roi && roi.w>5 && roi.h>5){ oc.strokeStyle='#f59e0b'; oc.lineWidth=2; oc.strokeRect(roi.x, roi.y, roi.w, roi.h); }
+  }
+
+  btnStart.addEventListener('click', async ()=>{
+    if(stream) return;
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240 }, audio:false });
+      video.srcObject = stream;
+      timer = setInterval(captureAndCompare, 250);
+      scheduleMaskPreview();
+      applyScale();
+    }catch(e){ alert('No se pudo iniciar la cámara'); }
+  });
+  btnStop.addEventListener('click', ()=>{
+    if(timer){ clearInterval(timer); timer=null; }
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
+  });
+
+  async function captureAndCompare(){
+    if(busy) return; busy=true;
+    try{
+      // Dibuja frame + ROI
+      drawOverlay();
+      const dataUrl = overlay.toDataURL('image/jpeg', 0.6);
+      const payload = {
+        image_b64: dataUrl,
+        mode: modeLive.value,
+        blur: parseInt(blurLive.value||'5',10),
+        canny1: parseInt(c1Live.value||'50',10),
+        canny2: parseInt(c2Live.value||'150',10),
+        thresh: parseInt(thrLive.value||'128',10),
+        invert: !!invLive.checked,
+        min_area: parseInt(minAreaLive.value||'200',10),
+        erode: parseInt(erodeLive.value||'0',10),
+        dilate: parseInt(dilateLive.value||'0',10),
+        alpha: parseFloat(alphaLive.value||'1'),
+        beta: parseFloat(betaLive.value||'0'),
+        compare_mode: compareMode.value,
+        roi_x: roi && roi.w>5 && roi.h>5 ? Math.round(roi.x) : null,
+        roi_y: roi && roi.w>5 && roi.h>5 ? Math.round(roi.y) : null,
+        roi_w: roi && roi.w>5 && roi.h>5 ? Math.round(roi.w) : null,
+        roi_h: roi && roi.w>5 && roi.h>5 ? Math.round(roi.h) : null,
+        log: !!logCsv.checked,
+        use_pattern_params: !!usePatternParams.checked,
+      };
+      const r = await fetch('/api/pattern/compare', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const j = await r.json();
+      drawOverlay();
+      if(j && j.has_pattern && j.bbox){
+        const s = parseFloat(j.similarity_pct||0);
+        sim.textContent = `${s.toFixed(1)} %`;
+        // Dibujo bbox
+        oc.strokeStyle = (s >= parseFloat(tol.value||'80')) ? '#22c55e' : '#ef4444';
+        oc.lineWidth = 2;
+        oc.strokeRect(j.bbox.x, j.bbox.y, j.bbox.w, j.bbox.h);
+      }else{
+        sim.textContent = '—';
+      }
+    }catch{ /* noop */ }
+    finally { busy=false; }
+  }
+
+  // Capturar un frame actual como patrón con los parámetros de la sección "en vivo"
+  document.getElementById('btnCapture').addEventListener('click', async ()=>{
+    if(!stream){ alert('Inicia la cámara primero'); return; }
+    // Toma un frame inicial (con ROI visible)
+    drawOverlay();
+    const dataUrl = overlay.toDataURL('image/jpeg', 0.6);
+    const payload = {
+      image_b64: dataUrl,
+      mode: modeLive.value,
+      blur: parseInt(blurLive.value||'5',10),
+      canny1: parseInt(c1Live.value||'50',10),
+      canny2: parseInt(c2Live.value||'150',10),
+      thresh: parseInt(thrLive.value||'128',10),
+      invert: !!invLive.checked,
+      min_area: parseInt(minAreaLive.value||'200',10),
+      erode: parseInt(erodeLive.value||'0',10),
+      dilate: parseInt(dilateLive.value||'0',10),
+      alpha: parseFloat(alphaLive.value||'1'),
+      beta: parseFloat(betaLive.value||'0'),
+      compare_mode: compareMode.value,
+      roi_x: roi && roi.w>5 && roi.h>5 ? Math.round(roi.x) : null,
+      roi_y: roi && roi.w>5 && roi.h>5 ? Math.round(roi.y) : null,
+      roi_w: roi && roi.w>5 && roi.h>5 ? Math.round(roi.w) : null,
+      roi_h: roi && roi.w>5 && roi.h>5 ? Math.round(roi.h) : null,
+    };
+    statusEl.textContent = 'Capturando patrón...';
+    try{
+      const r = await fetch('/api/pattern/extract_frame', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      if(r.status === 403){ alert('No autorizado. Requiere rol operador o admin.'); statusEl.textContent=''; return; }
+      if(!r.ok){ const e = await r.text(); alert('Error: '+e); statusEl.textContent=''; return; }
+      const j = await r.json();
+      if(!j.ok){ alert(j.error || 'No se detectó contorno'); statusEl.textContent=''; return; }
+      preview.src = j.preview;
+      meta.textContent = `Patrón cargado. Área=${Math.round(j.area)} bbox=[${j.bbox.x},${j.bbox.y},${j.bbox.w},${j.bbox.h}]`;
+      statusEl.textContent = 'Patrón capturado desde cámara';
+    }catch{ statusEl.textContent='Error al capturar'; }
+  });
+
+  // Escala de visualización
+  function applyScale(){
+    const s = parseFloat(viewScale.value || '1');
+    if(viewScaleVal) viewScaleVal.textContent = s.toFixed(2) + 'x';
+    const w = Math.round(320 * s), h = Math.round(240 * s);
+    video.style.width = w + 'px';
+    video.style.height = h + 'px';
+    overlay.style.width = w + 'px';
+    overlay.style.height = h + 'px';
+    if(maskPreview){ maskPreview.style.width = w + 'px'; maskPreview.style.height = 'auto'; }
+    if(overlayBlend){ overlayBlend.style.width = w + 'px'; overlayBlend.style.height = 'auto'; }
+  }
+  if(viewScale){ viewScale.addEventListener('input', applyScale); }
+  // Pantalla completa
+  if(btnFullscreen){
+    btnFullscreen.addEventListener('click', ()=>{
+      if(!document.fullscreenElement){ try{ liveCard.requestFullscreen(); }catch{} }
+      else { try{ document.exitFullscreen(); }catch{} }
+    });
+  }
+
+  // Construir payload en vivo (compartido)
+  function buildLivePayloadBase(){
+    return {
+      mode: modeLive.value,
+      blur: parseInt(blurLive.value||'5',10),
+      canny1: parseInt(c1Live.value||'50',10),
+      canny2: parseInt(c2Live.value||'150',10),
+      thresh: parseInt(thrLive.value||'128',10),
+      invert: !!invLive.checked,
+      min_area: parseInt(minAreaLive.value||'200',10),
+      erode: parseInt(erodeLive.value||'0',10),
+      dilate: parseInt(dilateLive.value||'0',10),
+      alpha: parseFloat(alphaLive.value||'1'),
+      beta: parseFloat(betaLive.value||'0'),
+      roi_x: roi && roi.w>5 && roi.h>5 ? Math.round(roi.x) : null,
+      roi_y: roi && roi.w>5 && roi.h>5 ? Math.round(roi.y) : null,
+      roi_w: roi && roi.w>5 && roi.h>5 ? Math.round(roi.w) : null,
+      roi_h: roi && roi.w>5 && roi.h>5 ? Math.round(roi.h) : null,
+      use_pattern_params: !!usePatternParams.checked,
+    };
+  }
+
+  async function doMaskPreview(){
+    if(!stream) { return; }
+    if(previewBusy) { return; }
+    previewBusy = true;
+    try{
+      drawOverlay();
+      const dataUrl = overlay.toDataURL('image/jpeg', 0.6);
+      const payload = { image_b64: dataUrl, ...buildLivePayloadBase() };
+      const r = await fetch('/api/pattern/preview_mask', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const j = await r.json();
+      maskPreview.src = j.mask_b64;
+      // También solicitar overlay blend patrón+frame
+      try{
+        const ro = await fetch('/api/pattern/overlay', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const jo = await ro.json();
+        if(jo.overlay_b64){ overlayBlend.src = jo.overlay_b64; }
+      }catch{}
+    }catch{ /* noop */ }
+    finally { previewBusy = false; }
+  }
+
+  function scheduleMaskPreview(){
+    if(!autoPreview.checked) return;
+    if(!stream) return;
+    if(maskPreviewTimer){ clearTimeout(maskPreviewTimer); }
+    maskPreviewTimer = setTimeout(doMaskPreview, 200);
+  }
+
+  // Botón manual
+  btnMaskPreview.addEventListener('click', doMaskPreview);
+  autoPreview.addEventListener('change', ()=>{ if(autoPreview.checked) scheduleMaskPreview(); });
+
+  // Disparadores: sliders y toggles
+  ;['blurLive','c1Live','c2Live','thrLive','minAreaLive','erodeLive','dilateLive','alphaLive','betaLive','tol']
+    .forEach(id=>{ const el = document.getElementById(id); if(el) el.addEventListener('input', scheduleMaskPreview); });
+  modeLive.addEventListener('change', scheduleMaskPreview);
+  invLive.addEventListener('change', scheduleMaskPreview);
+  usePatternParams.addEventListener('change', scheduleMaskPreview);
+
+  refreshStatus();
+</script>
+{% endblock %}

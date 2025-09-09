@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+  <span>Alarmas</span>
+  <span class="muted" id="status"></span>
+  <style>
+    table { width:100%; border-collapse:collapse; }
+    th, td { border-bottom:1px solid #1f2937; padding:6px 8px; text-align:left; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid #334155; color:#e5e7eb; }
+    .btn { padding:6px 10px; background:#22c55e; color:#052e16; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+    .btn.secondary { background:#1f2937; color:#e5e7eb; }
+  </style>
+</h2>
+
+<div style="margin-bottom:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+  <button id="btnRefresh" class="btn secondary">Refrescar</button>
+  <label>Prioridad máx
+    <select id="prio">
+      <option value="">(todas)</option>
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="4">4</option>
+      <option value="5">5</option>
+    </select>
+  </label>
+  <button id="btnAckAll" class="btn">ACK todos</button>
+  <span class="muted">Lista de alarmas activas/ack. Use ACK para reconocer.</span>
+ </div>
+
+<table>
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Estado</th>
+      <th>Tag</th>
+      <th>Tipo</th>
+      <th>Umbral</th>
+      <th>Prioridad</th>
+      <th>Desde</th>
+      <th>ACK</th>
+    </tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script>
+  const rows = document.getElementById('rows');
+  const btn = document.getElementById('btnRefresh');
+  const statusEl = document.getElementById('status');
+
+  function fmtTs(ns){ if(!ns) return '-'; const d = new Date(Number(BigInt(ns)/1000000n)); return d.toLocaleString(); }
+
+  async function loadActive(){
+    statusEl.textContent = 'Cargando...';
+    try{
+      const pr = document.getElementById('prio').value;
+      const url = pr ? `/api/alarms/active?min_priority=${encodeURIComponent(pr)}` : '/api/alarms/active';
+      const r = await fetch(url);
+      const j = await r.json();
+      const items = j.items || [];
+      rows.innerHTML = items.map(e=>{
+        const state = e.state;
+        const canAck = state==='active' || state==='ack';
+        const ackBtn = canAck ? `<button class="btn" onclick="ack(${e.id})">ACK</button>` : '';
+        return `<tr>
+          <td>${e.id}</td>
+          <td><span class="badge">${state}</span></td>
+          <td>${e.def.tag_name}</td>
+          <td>${e.def.type}</td>
+          <td>${e.def.threshold ?? '-'}</td>
+          <td>${e.def.priority}</td>
+          <td>${fmtTs(e.ts_active)}</td>
+          <td>${ackBtn}</td>
+        </tr>`;
+      }).join('');
+      statusEl.textContent = `${items.length} activas/ack`;
+    }catch(e){ statusEl.textContent = 'Error cargando'; }
+  }
+
+  async function ack(id){
+    try{
+      const r = await fetch(`/api/alarms/${id}/ack`, { method:'POST' });
+      if(r.status===403){ alert('Requiere operador o admin'); return; }
+      if(!r.ok){ alert('Error al hacer ACK'); return; }
+    }catch{ alert('Error de red'); }
+    await loadActive();
+  }
+
+  btn.addEventListener('click', loadActive);
+  document.getElementById('prio').addEventListener('change', loadActive);
+  document.getElementById('btnAckAll').addEventListener('click', async ()=>{
+    try{
+      const r = await fetch('/api/alarms/ack_all', { method:'POST' });
+      if(r.status===403){ alert('Requiere operador o admin'); return; }
+      if(!r.ok){ alert('Error al hacer ACK todos'); return; }
+    }catch{ alert('Error de red'); }
+    await loadActive();
+  });
+  loadActive();
+  setInterval(loadActive, 7000);
+</script>
+{% endblock %}

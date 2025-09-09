@@ -1,0 +1,391 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+  <span>Dashboard</span>
+  <span></span>
+  <style>
+    .grid { display:grid; grid-template-columns: repeat(12, 1fr); gap:12px; }
+    .card { grid-column: span 4; background:#0b1220; border:1px solid #1f2937; border-radius:12px; padding:14px; }
+    .card.wide { grid-column: span 8; }
+    .muted { color:#9ca3af; }
+    .btn { padding:8px 12px; background:#22c55e; color:#052e16; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid #334155; color:#e5e7eb; }
+    .modal { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(2,6,23,0.7); }
+    .modal.open { display:flex; }
+    .modal .panel { width:min(900px, 92vw); background:#0b1220; border:1px solid #1f2937; border-radius:12px; padding:16px; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex:1 1 200px; }
+    label { display:block; color:#9ca3af; margin:6px 0; }
+    input, select { width:100%; padding:8px 10px; background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:6px; }
+    .actions { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+    .btn.secondary { background:#1f2937; color:#e5e7eb; }
+    .legend { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+    .legend .item { display:flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid #1f2937; border-radius:8px; }
+    .dot { width:10px; height:10px; border-radius:999px; }
+  </style>
+</h2>
+
+<div class="grid" style="margin-top:8px;">
+  <div class="card">
+    <div class="muted">PLC Activo</div>
+    <div style="font-size:18px; font-weight:700; margin-top:6px;">Siemens S7</div>
+    <div class="muted" style="margin-top:4px;">{{ plc.host }} (rack {{ plc.rack }}, slot {{ plc.slot }}, port {{ plc.port }})</div>
+    <div style="margin-top:8px;">
+      <span id="plc-status" class="badge">Estado: desconocido</span>
+    </div>
+    <div style="margin-top:8px;" class="muted">La prueba detallada de conexión está disponible en Configuración &gt; PLC.</div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Tendencias</div>
+    <div style="font-size:18px; font-weight:700; margin-top:6px;">Tags en gráfico</div>
+    <div id="curves-count" style="font-size:32px; margin-top:8px;">0</div>
+    <div class="muted">Selecciona desde “Últimos valores” para graficar</div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Alarmas</div>
+    <div style="font-size:18px; font-weight:700; margin-top:6px;">Estado rápido</div>
+    <div style="margin-top:8px;">
+      <span class="badge">Activas: <span id="alarms-count">0</span></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="muted">Últimos valores</div>
+    <div id="tags-latest" style="margin-top:6px;color:#e5e7eb;"></div>
+  </div>
+
+  <div class="card wide">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+      <div>
+        <div class="muted">Curvas de tiempo</div>
+        <div style="font-weight:700;">Vista previa</div>
+      </div>
+      <div>
+        <button id="btn-start" class="btn secondary">Iniciar WS</button>
+        <button id="btn-stop" class="btn secondary">Detener WS</button>
+        <label for="range-select" class="muted" style="margin:0 6px 0 12px;">Rango</label>
+        <select id="range-select" style="padding:6px 8px; background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:6px;">
+          <option value="1">1 s</option>
+          <option value="30">30 s</option>
+          <option value="60">1 min</option>
+          <option value="300">5 min</option>
+          <option value="900">15 min</option>
+        </select>
+        <span id="range-active" class="badge" style="margin-left:6px;">Rango: 1 min</span>
+        <button id="btn-export-vars" class="btn secondary">Exportar Vars</button>
+        <button id="btn-export-data" class="btn secondary">Exportar CSV</button>
+      </div>
+    </div>
+    <canvas id="chart" style="margin-top:10px; height:280px;"></canvas>
+    <div id="legend" class="legend"></div>
+  </div>
+</div>
+
+<!-- Modal Configurar Curvas -->
+<div id="modal" class="modal" aria-hidden="true">
+  <div class="panel">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0;">Configurar Curvas</h3>
+      <button id="btn-close" class="btn secondary">Cerrar</button>
+    </div>
+    <p class="muted" style="margin-top:4px;">Esta configuración ahora se guarda en la base de datos (compartida por todos los usuarios).</p>
+    <div class="row" style="margin-top:8px;">
+      <div>
+        <label>Conexión activa</label>
+        <select id="conn">
+          <option value="siemens">Siemens S7 — {{ plc.host }} ({{ plc.rack }}/{{ plc.slot }})</option>
+        </select>
+      </div>
+      <div>
+        <label>Nombre de curva</label>
+        <input id="curve_name" type="text" placeholder="Ej: Temperatura" />
+      </div>
+      <div>
+        <label>Color</label>
+        <input id="curve_color" type="color" value="#22c55e" />
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>Área (S7)</label>
+        <select id="s7_area">
+          <option value="DB">DB (Data Block)</option>
+          <option value="M">M (Merker/Marker)</option>
+          <option value="I">I (Inputs)</option>
+          <option value="Q">Q (Outputs)</option>
+        </select>
+      </div>
+      <div>
+        <label>DB Nº (si aplica)</label>
+        <input id="s7_db" type="number" min="1" step="1" placeholder="1" />
+      </div>
+      <div>
+        <label>Offset (byte)</label>
+        <input id="s7_offset" type="number" min="0" step="1" placeholder="0" />
+      </div>
+      <div>
+        <label>Tamaño / Tipo</label>
+        <select id="s7_size">
+          <option value="B">Byte (B)</option>
+          <option value="W">Word (W)</option>
+          <option value="DW">DWord (DW)</option>
+          <option value="REAL">Real (Float)</option>
+          <option value="BOOL">Bool</option>
+          <option value="STR">String</option>
+        </select>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btn-add" class="btn">Agregar curva</button>
+    </div>
+    <div style="margin-top:10px;">
+      <div class="muted">Curvas configuradas</div>
+      <div id="curves-list" class="legend" style="margin-top:6px;"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  const curvesCount = document.getElementById('curves-count');
+  const legend = document.getElementById('legend');
+  const btnStart = document.getElementById('btn-start');
+  const btnStop = document.getElementById('btn-stop');
+
+  // Selección de tags para graficar (usa WS de tags reales)
+  const selected = new Map(); // tagId -> { name, color, buffer:Array(60), tsbuf:Array(60) }
+  const palette = ['#22c55e', '#3b82f6', '#ef4444', '#f59e0b', '#a855f7', '#06b6d4', '#84cc16'];
+  function nextColor(){ return palette[(selected.size) % palette.length]; }
+  let rangeSec = parseInt(localStorage.getItem('dashboard_window_sec')||'60',10);
+  function rangePoints(){ return rangeSec; }
+  function saveRange(){ try{ localStorage.setItem('dashboard_window_sec', String(rangeSec)); }catch{} }
+  // Timers de polling (ajustables según rango)
+  let plcTimer = null, alarmsTimer = null, tagsTimer = null;
+
+  function formatRange(sec){
+    const s = Number(sec)||0;
+    if(s < 60) return `${s} s`;
+    if(s % 60 === 0) return `${Math.floor(s/60)} min`;
+    return `${s} s`;
+  }
+  function updateRangeBadge(){
+    const el = document.getElementById('range-active');
+    if(el) el.textContent = `Rango: ${formatRange(rangeSec)}`;
+  }
+  function ensureLength(arr, n){ if(!Array.isArray(arr)) return Array(n).fill(null); if(arr.length===n) return arr; if(arr.length<n){ return Array(n - arr.length).fill(null).concat(arr); } return arr.slice(-n); }
+  function adjustBuffersToRange(){ const n = rangePoints(); selected.forEach(it=>{ it.buffer = ensureLength(it.buffer||[], n); it.tsbuf = ensureLength(it.tsbuf||[], n); }); }
+  async function setRange(sec){
+    rangeSec = sec; saveRange(); adjustBuffersToRange(); rebuildChart(); refreshLegend();
+    // Ajustar frecuencias de polling según ventana seleccionada
+    updateRangeBadge();
+    updatePollingIntervals();
+    for (const [id] of selected.entries()) { await preloadHistory(id); }
+  }
+  function saveSelection(){
+    try{
+      const items = Array.from(selected.entries()).map(([id, it])=>({ id, name: it.name, color: it.color }));
+      localStorage.setItem('dashboard_selected', JSON.stringify({ items }));
+    }catch{}
+  }
+  async function preloadHistory(tagId){
+    try{
+      const secs = rangePoints();
+      const nowNs = (BigInt(Date.now()) * 1000000n).toString();
+      const fromNs = (BigInt(Date.now() - (secs*1000)) * 1000000n).toString();
+      const r = await fetch(`/api/history?tag_id=${tagId}&from_ns=${fromNs}&to_ns=${nowNs}&max_points=${secs}`);
+      if(!r.ok) return;
+      const j = await r.json();
+      const it = selected.get(tagId); if(!it) return;
+      const arr = (j.items||[]);
+      const values = arr.map(x=> (x.value_num ?? null));
+      const times = arr.map(x=> (x.ts_ns ? Math.floor((x.ts_ns||0)/1e6) : null));
+      const n = rangePoints();
+      const pad = Math.max(0, n - values.length);
+      it.buffer = Array(pad).fill(null).concat(values.slice(-n));
+      it.tsbuf = Array(pad).fill(null).concat(times.slice(-n));
+      if(chart){ rebuildChart(); }
+    }catch{}
+  }
+  function addToChart(tagId, name){
+    if(selected.has(tagId)) return;
+    const n = rangePoints();
+    selected.set(tagId, { name, color: nextColor(), buffer: Array(n).fill(null), tsbuf: Array(n).fill(null) });
+    saveSelection();
+    rebuildChart(); refreshLegend();
+    preloadHistory(tagId);
+  }
+  function removeFromChart(tagId){ selected.delete(tagId); saveSelection(); rebuildChart(); refreshLegend(); }
+
+  let chart, ws;
+  function rebuildChart(){
+    const ctx = document.getElementById('chart'); if(!ctx) return;
+    const n = rangePoints();
+    const labels = Array.from({length:n}, (_,i)=> i-(n-1)).map(s=> `${s}s`);
+    const datasets = Array.from(selected.entries()).map(([id, it])=>({ label: it.name, data: it.buffer, tension:0.2, borderColor: it.color, pointRadius:0, borderWidth:2 }));
+    if(chart){ chart.destroy(); }
+    chart = new Chart(ctx, { type:'line', data:{ labels, datasets }, options:{ responsive:true, animation:false, scales:{ x:{ ticks:{ color:'#9ca3af' }}, y:{ ticks:{ color:'#9ca3af' } } }, plugins:{ legend:{ display:false } } } });
+    curvesCount.textContent = String(selected.size);
+  }
+  function refreshLegend(){
+    legend.innerHTML = '';
+    Array.from(selected.entries()).forEach(([id, it])=>{
+      const l = document.createElement('div'); l.className='item';
+      const dot = document.createElement('span'); dot.className='dot'; dot.style.background = it.color;
+      const txt = document.createElement('span'); txt.textContent = it.name;
+      const rm = document.createElement('button'); rm.textContent='✕'; rm.className='btn secondary'; rm.onclick=()=> removeFromChart(id);
+      l.append(dot, txt, rm); legend.append(l);
+    });
+  }
+
+  function connectWS(){
+    if(ws && (ws.readyState===WebSocket.OPEN||ws.readyState===WebSocket.CONNECTING)) return;
+    ws = new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws');
+    ws.onmessage = (ev)=>{
+      try{ const msg = JSON.parse(ev.data); switch(msg.type){
+        case 'plc': updatePLC(msg); break;
+        case 'alarms': updateAlarms(msg); break;
+        case 'tag': onTagDelta(msg); break;
+      }}catch{}
+    };
+    ws.onclose = ()=>{ /* fallback polling continuará */ };
+  }
+  function disconnectWS(){ try{ if(ws) ws.close(); }catch{} ws=null; }
+  btnStart?.addEventListener('click', connectWS);
+  btnStop?.addEventListener('click', disconnectWS);
+
+  // Inicializar
+  connectWS();
+  // Inicializar selector de rango
+  const rangeSel = document.getElementById('range-select');
+  if(rangeSel){
+    rangeSel.value = String(rangeSec);
+    updateRangeBadge();
+    rangeSel.addEventListener('change', (e)=>{ const v = parseInt(e.target.value,10)||60; setRange(v); });
+  }
+  // Restaurar selección previa
+  (function restoreSelection(){
+    try{
+      const raw = localStorage.getItem('dashboard_selected'); if(!raw) return;
+      const data = JSON.parse(raw); const items = data.items||[];
+      const n = rangePoints();
+      items.forEach(it=>{ if(!selected.has(it.id)){ selected.set(it.id, { name: it.name, color: it.color||nextColor(), buffer: Array(n).fill(null), tsbuf: Array(n).fill(null) }); preloadHistory(it.id); } });
+      rebuildChart(); refreshLegend();
+    }catch{}
+  })();
+
+  // PLC status (vía WS + fallback polling)
+  const plcStatus = document.getElementById('plc-status');
+  function updatePLC(msg){
+    if(!plcStatus) return;
+    if(msg.ok){
+      plcStatus.textContent='Estado: conectado';
+      plcStatus.style.borderColor='#14532d';
+      plcStatus.style.color='#a7f3d0';
+      plcStatus.title = '';
+    } else {
+      plcStatus.textContent='Estado: desconectado';
+      plcStatus.style.borderColor='#7f1d1d';
+      plcStatus.style.color='#fecaca';
+      if(msg && msg.error){ plcStatus.title = String(msg.error); }
+    }
+  }
+  async function pollPLC(){ try{ const r=await fetch('/api/plc/test'); const j=await r.json(); updatePLC(j);}catch{} }
+  pollPLC();
+
+  // Alarmas (conteo)
+  const alarmsCount = document.getElementById('alarms-count');
+  function updateAlarms(msg){ if(alarmsCount && typeof msg.active==='number'){ alarmsCount.textContent = String(msg.active); } }
+  async function pollAlarms(){ try{ const r=await fetch('/api/alarms/active_count'); const j=await r.json(); updateAlarms(j);}catch{} }
+  pollAlarms();
+
+  // Últimos valores de Tags (mini panel)
+  let tagsLatestMap = new Map(); // tagId -> { name, sample }
+  async function pollTags(){
+    try{
+      const r=await fetch('/api/tags/latest');
+      const j=await r.json();
+      const items=j.items||[];
+      tagsLatestMap.clear();
+      items.forEach(it=>{ tagsLatestMap.set(it.tag.id, { name: it.tag.name + (it.tag.eu?` [${it.tag.eu}]`:''), sample: it.sample }); });
+      renderTagsPanel();
+    }catch{}
+  }
+  function renderTagsPanel(){
+    const el=document.getElementById('tags-latest'); if(!el) return;
+    const items = Array.from(tagsLatestMap.entries()).slice(0,10);
+    if(items.length===0){ el.textContent='(sin datos)'; return;}
+    el.innerHTML = '';
+    items.forEach(([id, obj])=>{
+      const row = document.createElement('div'); row.style.display='flex'; row.style.alignItems='center'; row.style.justifyContent='space-between'; row.style.gap='8px'; row.style.padding='4px 0';
+      const left = document.createElement('div'); left.style.fontFamily='ui-monospace, SFMono-Regular, Menlo, monospace';
+      const v = obj.sample ? (obj.sample.value_num ?? obj.sample.value_txt ?? 'N/A') : 'N/A';
+      left.textContent = `${obj.name}: ${v}`;
+      const btn = document.createElement('button'); btn.textContent = selected.has(id)?'✓ En gráfico':'Añadir'; btn.className='btn secondary'; btn.onclick=()=>{ addToChart(id, obj.name); btn.textContent='✓ En gráfico'; };
+      row.append(left, btn); el.append(row);
+    });
+  }
+  pollTags();
+
+  // Ajusta intervalos de polling en función de rangeSec
+  function updatePollingIntervals(){
+    try{ if(plcTimer){ clearInterval(plcTimer); plcTimer=null; } }catch{}
+    try{ if(alarmsTimer){ clearInterval(alarmsTimer); alarmsTimer=null; } }catch{}
+    try{ if(tagsTimer){ clearInterval(tagsTimer); tagsTimer=null; } }catch{}
+    let plcMs = 6000, alarmsMs = 7000, tagsMs = 5000;
+    if(rangeSec <= 5){
+      plcMs = 2000; alarmsMs = 3000; tagsMs = 1000;
+    } else if(rangeSec <= 30){
+      plcMs = 4000; alarmsMs = 5000; tagsMs = 2000;
+    }
+    plcTimer = setInterval(pollPLC, plcMs);
+    alarmsTimer = setInterval(pollAlarms, alarmsMs);
+    tagsTimer = setInterval(pollTags, tagsMs);
+  }
+
+  // Iniciar timers con el rango actual al cargar
+  updatePollingIntervals();
+
+  function onTagDelta(msg){
+    // Actualiza caché y re-renderiza panel de últimos valores
+    const id = msg.tag_id;
+    const prev = tagsLatestMap.get(id) || { name: `Tag ${id}`, sample: null };
+    // Mantener nombre si ya lo tenemos, si no, intentar cargarlo en el próximo poll
+    const sample = { ts_ns: msg.ts, value_num: msg.value_num, value_txt: msg.value_txt, quality: msg.quality };
+    tagsLatestMap.set(id, { name: prev.name, sample });
+    // Actualiza panel
+    renderTagsPanel();
+    // Si está seleccionado, empuja punto al buffer y refresca chart
+    if(selected.has(id)){
+      const it = selected.get(id);
+      const n = rangePoints();
+      it.buffer = ensureLength(it.buffer||[], n);
+      it.tsbuf = ensureLength(it.tsbuf||[], n);
+      it.buffer.shift(); it.buffer.push((msg.value_num ?? null));
+      const ms = (typeof msg.ts === 'number') ? Math.floor(msg.ts/1e6) : Date.now();
+      it.tsbuf.shift(); it.tsbuf.push(ms);
+      if(chart){ chart.update('none'); }
+    }
+  }
+  // Exportación
+  document.getElementById('btn-export-vars')?.addEventListener('click', ()=>{
+    const items = Array.from(selected.entries()).map(([id, it])=>({ id, name: it.name, color: it.color }));
+    const blob = new Blob([JSON.stringify({ items }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'dashboard_vars.json'; a.click(); URL.revokeObjectURL(a.href);
+  });
+  document.getElementById('btn-export-data')?.addEventListener('click', ()=>{
+    const rows = ['ts_iso,tag_id,tag_name,value'];
+    Array.from(selected.entries()).forEach(([id, it])=>{
+      for(let i=0;i<it.buffer.length;i++){
+        const v = it.buffer[i]; const t = it.tsbuf?.[i];
+        if(v===null || !t) continue;
+        const iso = new Date(t).toISOString();
+        rows.push(`${iso},${id},"${(it.name||'').replaceAll('"','\"')}",${v}`);
+      }
+    });
+    const blob = new Blob([rows.join('\n')+'\n'], { type:'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download='dashboard_data.csv'; a.click(); URL.revokeObjectURL(a.href);
+  });
+</script>
+{% endblock %}

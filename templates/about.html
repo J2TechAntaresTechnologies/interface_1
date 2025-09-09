@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Acerca de</h2>
+<div class="card" style="background:#0b1220;border:1px solid #1f2937;border-radius:12px;padding:14px;">
+  <div><strong>Aplicación:</strong> {{ app_name }}</div>
+  <div><strong>Python:</strong> {{ py_version }}</div>
+  <div><strong>FastAPI:</strong> {{ fastapi_version }}</div>
+  <div><strong>SQLAlchemy:</strong> {{ sa_version }}</div>
+  <div><strong>snap7:</strong> {{ snap7_version }}</div>
+  <div><strong>Base de datos:</strong> SQLite (archivo scada.db)</div>
+  <div><strong>PLC destino:</strong> {{ plc_host }} (rack {{ plc_rack }}, slot {{ plc_slot }}, port {{ plc_port }})</div>
+</div>
+{% endblock %}
+

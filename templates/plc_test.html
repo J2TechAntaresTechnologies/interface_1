@@ -1,0 +1,266 @@
+{% extends "base.html" %}
+{% block content %}
+<h2 style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+  <span>PLC Test</span>
+  <span id="conn-status" class="badge">Desconectado</span>
+  <style>
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .row > div { flex:1 1 160px; }
+    label { display:block; color:#9ca3af; margin:6px 0; }
+    input, select { width:100%; padding:8px 10px; background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:6px; }
+    .btn { padding:8px 12px; background:#22c55e; color:#052e16; border:0; border-radius:8px; font-weight:700; cursor:pointer; }
+    .btn.secondary { background:#1f2937; color:#e5e7eb; }
+    .card { background:#0b1220; border:1px solid #1f2937; border-radius:12px; padding:14px; }
+    .grid { display:grid; grid-template-columns: repeat(12, 1fr); gap:12px; }
+    .wide { grid-column: span 12; }
+    .half { grid-column: span 6; }
+    .table { width:100%; border-collapse: collapse; }
+    .table th, .table td { border-bottom:1px solid #1f2937; padding:8px; text-align:left; }
+    .muted { color:#9ca3af; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:999px; border:1px solid #334155; color:#e5e7eb; }
+  </style>
+</h2>
+
+<div class="grid" style="margin-top:8px;">
+  <div class="card wide">
+    <div class="muted">Conexión</div>
+    <div class="row">
+      <div><label>IP / Host</label><input id="host" type="text" value="{{ plc_host }}" placeholder="192.168.0.10" /></div>
+      <div><label>Rack</label><input id="rack" type="number" min="0" step="1" value="{{ plc_rack }}" /></div>
+      <div><label>Slot</label><input id="slot" type="number" min="0" step="1" value="{{ plc_slot }}" /></div>
+      <div><label>Puerto</label><input id="port" type="number" min="1" step="1" value="{{ plc_port }}" /></div>
+      <div><label>Timeout (ms)</label><input id="timeout" type="number" min="500" step="100" value="{{ plc_timeout_ms }}" /></div>
+      <div><label>Usuario (opcional)</label><input id="auth_user" type="text" placeholder="--" /></div>
+      <div><label>Password (opcional)</label><input id="auth_pass" type="password" placeholder="--" /></div>
+    </div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+      <button id="btn-connect" class="btn">Conectar</button>
+    </div>
+    <div class="muted" style="margin-top:6px;">Nota: Para Siemens S7 (snap7) no se usa autenticación de usuario/clave.</div>
+  </div>
+
+  <div class="card half">
+    <div class="muted">Variables</div>
+    <div class="row">
+      <div><label>Nombre</label><input id="var_name" type="text" placeholder="Ej: Presion" /></div>
+      <div><label>Path</label><input id="var_path" type="text" placeholder="Ej: DB1.DBD0, Mx, Ix, Qx" /></div>
+      <div>
+        <label>Tipo</label>
+        <select id="var_type">
+          <option value="real">REAL (float)</option>
+          <option value="int">INT (16)</option>
+          <option value="dint">DINT (32)</option>
+          <option value="word">WORD (u16)</option>
+          <option value="dword">DWORD (u32)</option>
+          <option value="byte">BYTE (u8)</option>
+          <option value="bool">BOOL</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+      <button id="btn-add-var" class="btn">Agregar</button>
+      <button id="btn-clear-vars" class="btn secondary">Limpiar (local)</button>
+      <button id="btn-save-all" class="btn">Guardar todo</button>
+      <button id="btn-del-all" class="btn secondary">Eliminar todo</button>
+      <button id="btn-export" class="btn secondary">Exportar</button>
+      <button id="btn-import" class="btn secondary">Importar</button>
+    </div>
+  </div>
+
+  <div class="card half">
+    <div style="display:flex; align-items:center; justify-content:space-between;">
+      <div class="muted">Lectura en tiempo real</div>
+      <div>
+        <button id="btn-start" class="btn secondary">Iniciar</button>
+        <button id="btn-stop" class="btn secondary">Detener</button>
+      </div>
+    </div>
+    <table class="table" style="margin-top:6px;">
+      <thead><tr><th>Nombre</th><th>Path</th><th>Tipo</th><th>Valor actual</th><th>Escribir</th><th></th></tr></thead>
+      <tbody id="vars-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const statusEl = document.getElementById('conn-status');
+  function setStatus(ok, msg){
+    statusEl.textContent = msg || (ok? 'Conectado' : 'Desconectado');
+    statusEl.style.borderColor = ok ? '#14532d' : '#7f1d1d';
+    statusEl.style.color = ok ? '#a7f3d0' : '#fecaca';
+  }
+
+  const inputs = {
+    host: document.getElementById('host'),
+    rack: document.getElementById('rack'),
+    slot: document.getElementById('slot'),
+    port: document.getElementById('port'),
+    timeout: document.getElementById('timeout'),
+  };
+  document.getElementById('btn-connect')?.addEventListener('click', async ()=>{
+    const qs = new URLSearchParams({ host: inputs.host.value, rack: inputs.rack.value, slot: inputs.slot.value, port: inputs.port.value });
+    try{
+      const r = await fetch('/api/plc/test?'+qs.toString());
+      const j = await r.json();
+      if(j.ok){ setStatus(true, 'Conexión OK'); } else { setStatus(false, 'Error: '+(j.error||'fallo')); }
+    }catch(e){ setStatus(false, 'Error de red'); }
+  });
+
+  const vars = [];
+  const tbody = document.getElementById('vars-body');
+  function renderVars(){
+    tbody.innerHTML = '';
+    vars.forEach((v, idx)=>{
+      const tr = document.createElement('tr');
+      const tdName = document.createElement('td');
+      const tdPath = document.createElement('td');
+      const tdType = document.createElement('td');
+      if(v._edit){
+        const inName = document.createElement('input'); inName.type='text'; inName.value = v._tmpName ?? v.name; inName.style.width='160px';
+        const inPath = document.createElement('input'); inPath.type='text'; inPath.value = v._tmpPath ?? v.path; inPath.style.width='200px';
+        const sel = document.createElement('select');
+        ['real','int','dint','word','dword','byte','bool'].forEach(opt=>{ const o=document.createElement('option'); o.value=opt; o.textContent=opt.toUpperCase(); if((v._tmpType??v.datatype)===opt) o.selected=true; sel.append(o); });
+        tdName.append(inName);
+        tdPath.append(inPath);
+        tdType.append(sel);
+        v._inName = inName; v._inPath = inPath; v._selType = sel;
+      } else {
+        tdName.textContent = v.name;
+        tdPath.textContent = v.path;
+        tdType.textContent = v.datatype;
+      }
+      const tdVal = document.createElement('td'); tdVal.textContent = v.value_txt ?? (v.value_num ?? ''); tdVal.style.fontFamily='ui-monospace, SFMono-Regular, Menlo, monospace';
+      const tdWrite = document.createElement('td');
+      const inp = document.createElement('input'); inp.type='text'; inp.placeholder='nuevo valor'; inp.style.width='140px';
+      const btnW = document.createElement('button'); btnW.textContent='Escribir'; btnW.className='btn secondary'; btnW.onclick = ()=> writeVar(idx, inp.value);
+      tdWrite.append(inp, btnW);
+      const tdActions = document.createElement('td');
+      if(v._edit){
+        const btnS = document.createElement('button'); btnS.textContent='Guardar'; btnS.className='btn'; btnS.onclick = async ()=>{
+          const id = v.id; if(!id){ alert('Primero guarda la variable para obtener ID'); return; }
+          const newName = v._inName.value.trim(); const newPath = v._inPath.value.trim(); const newType = v._selType.value;
+          const ok = await updateVarInDb(id, { name:newName, path:newPath, datatype:newType });
+          if(ok){ v.name=newName; v.path=newPath; v.datatype=newType; v._edit=false; renderVars(); }
+        };
+        const btnC = document.createElement('button'); btnC.textContent='Cancelar'; btnC.className='btn secondary'; btnC.style.marginLeft='6px'; btnC.onclick = ()=>{ v._edit=false; renderVars(); };
+        const btnD = document.createElement('button'); btnD.textContent='✕'; btnD.className='btn secondary'; btnD.style.marginLeft='6px'; btnD.onclick = async ()=>{ const id = vars[idx]?.id; if(id){ await deleteVarFromDb(id); } vars.splice(idx,1); renderVars(); };
+        tdActions.append(btnS, btnC, btnD);
+      } else {
+        const btnE = document.createElement('button'); btnE.textContent='Editar'; btnE.className='btn secondary'; btnE.onclick = ()=>{ v._edit=true; renderVars(); };
+        const btnD = document.createElement('button'); btnD.textContent='✕'; btnD.className='btn secondary'; btnD.style.marginLeft='6px'; btnD.onclick = async ()=>{ const id = vars[idx]?.id; if(id){ await deleteVarFromDb(id); } vars.splice(idx,1); renderVars(); };
+        tdActions.append(btnE, btnD);
+      }
+      tr.append(tdName, tdPath, tdType, tdVal, tdWrite, tdActions);
+      tbody.append(tr);
+    });
+  }
+  async function saveVarToDb(v){
+    try{
+      const r = await fetch('/api/plc_test/vars', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(v) });
+      if(r.status === 403){ alert('No autorizado para guardar (requiere operador/admin)'); return null; }
+      if(!r.ok){ const j=await r.json().catch(()=>({detail:'Error'})); alert(j.detail||'Error al guardar'); return null; }
+      const j = await r.json(); return j.id;
+    }catch(e){ alert('Error de red al guardar'); return null; }
+  }
+  async function deleteVarFromDb(id){ try{ await fetch(`/api/plc_test/vars/${id}`, { method:'DELETE' }); }catch{} }
+  async function updateVarInDb(id, data){
+    try{
+      const r = await fetch(`/api/plc_test/vars/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data) });
+      if(r.status===403){ alert('No autorizado (requiere operador/admin)'); return false; }
+      if(!r.ok){ const j=await r.json().catch(()=>({detail:'Error'})); alert(j.detail||'Error al actualizar'); return false; }
+      return true;
+    }catch(e){ alert('Error de red al actualizar'); return false; }
+  }
+  document.getElementById('btn-add-var')?.addEventListener('click', async ()=>{
+    const name = document.getElementById('var_name').value.trim();
+    const path = document.getElementById('var_path').value.trim();
+    const datatype = document.getElementById('var_type').value;
+    if(!name || !path){ alert('Nombre y path requeridos'); return; }
+    const id = await saveVarToDb({ name, path, datatype });
+    vars.push({ id, name, path, datatype, value_num:null, value_txt:null });
+    renderVars();
+  });
+  document.getElementById('btn-clear-vars')?.addEventListener('click', ()=>{ vars.splice(0, vars.length); renderVars(); });
+  document.getElementById('btn-save-all')?.addEventListener('click', async ()=>{
+    const items = vars.map(v=>({ name: v.name, path: v.path, datatype: v.datatype, enable: true }));
+    try{
+      const r = await fetch('/api/plc_test/vars/bulk_save', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ items }) });
+      if(r.status===403){ alert('No autorizado (requiere operador/admin)'); return; }
+      if(!r.ok){ const j=await r.json().catch(()=>({detail:'Error'})); alert(j.detail||'Error al guardar'); return; }
+      await loadSavedVars();
+      alert('Guardado');
+    }catch(e){ alert('Error de red'); }
+  });
+  document.getElementById('btn-del-all')?.addEventListener('click', async ()=>{
+    if(!confirm('¿Eliminar todas las variables guardadas?')) return;
+    try{ await fetch('/api/plc_test/vars', { method:'DELETE' }); }catch{}
+    await loadSavedVars();
+  });
+  document.getElementById('btn-export')?.addEventListener('click', async ()=>{
+    try{ const r=await fetch('/api/plc_test/vars/export'); const j=await r.json(); const blob = new Blob([JSON.stringify(j, null, 2)], {type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='plc_test_vars.json'; a.click(); URL.revokeObjectURL(a.href);}catch{}
+  });
+  document.getElementById('btn-import')?.addEventListener('click', async ()=>{
+    const txt = prompt('Pega JSON con {"items":[{name,path,datatype}]}'); if(!txt) return;
+    try{ const j = JSON.parse(txt); const r = await fetch('/api/plc_test/vars/import', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(j) }); if(!r.ok){ const e=await r.json().catch(()=>({detail:'Error'})); alert(e.detail||'Error al importar'); return; } await loadSavedVars(); alert('Importado'); }catch(e){ alert('JSON inválido'); }
+  });
+
+  async function loadSavedVars(){
+    try{
+      const r = await fetch('/api/plc_test/vars');
+      const j = await r.json();
+      const items = j.items || [];
+      vars.splice(0, vars.length);
+      items.forEach(it=> vars.push({ id: it.id, name: it.name, path: it.path, datatype: it.datatype, value_num:null, value_txt:null }));
+      renderVars();
+    }catch{}
+  }
+  loadSavedVars();
+
+  let timer = null;
+  async function pollOnce(){
+    if(vars.length===0) return;
+    const payload = {
+      host: inputs.host.value,
+      rack: parseInt(inputs.rack.value||'0',10),
+      slot: parseInt(inputs.slot.value||'1',10),
+      port: parseInt(inputs.port.value||'102',10),
+      timeout_ms: parseInt(inputs.timeout.value||'3000',10),
+      items: vars.map(v=>({ name: v.name, path: v.path, datatype: v.datatype }))
+    };
+    try{
+      const r = await fetch('/api/plc/read_batch', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const j = await r.json();
+      if(j && Array.isArray(j.items)){
+        j.items.forEach((it, i)=>{
+          if(vars[i] && it.ok){ vars[i].value_num = it.value_num; vars[i].value_txt = it.value_txt; }
+          else if(vars[i] && !it.ok){ vars[i].value_num = null; vars[i].value_txt = '(error)'; }
+        });
+        renderVars();
+      }
+    }catch{}
+  }
+  function start(){ if(timer) return; timer = setInterval(pollOnce, 1000); }
+  function stop(){ if(timer){ clearInterval(timer); timer=null; } }
+  document.getElementById('btn-start')?.addEventListener('click', start);
+  document.getElementById('btn-stop')?.addEventListener('click', stop);
+
+  async function writeVar(idx, value){
+    const v = vars[idx]; if(!v) return;
+    const payload = {
+      host: inputs.host.value,
+      rack: parseInt(inputs.rack.value||'0',10),
+      slot: parseInt(inputs.slot.value||'1',10),
+      port: parseInt(inputs.port.value||'102',10),
+      timeout_ms: parseInt(inputs.timeout.value||'3000',10),
+      path: v.path,
+      datatype: v.datatype,
+      value: value
+    };
+    try{
+      const r = await fetch('/api/plc/write', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const j = await r.json();
+      if(j && j.ok){ pollOnce(); } else { alert('Error al escribir: '+(j.error||'desconocido')); }
+    }catch(e){ alert('Error de red'); }
+  }
+</script>
+{% endblock %}

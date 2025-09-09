@@ -1,0 +1,1 @@
+sudo /home/jim/enviroments/antares_app/bin/python3 /home/jim/enviroments/antares_app/plc_simulator.py

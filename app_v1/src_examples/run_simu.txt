@@ -1,0 +1,43 @@
+# Ejecutar el simulador PLC (S7) de ejemplo de este repo
+
+# Nota importante de rutas:
+# - Si ejecutas desde la RAÍZ del repo, usa: python app_v1/src_examples/archivo.py ...
+# - Si ya estás dentro de app_v1/src_examples, usa: python archivo.py ...
+
+# Opción 1: CLI interactivo (recomendado), puerto alto (no requiere sudo)
+# Desde raíz:
+#   python app_v1/src_examples/plc_simulator_cli.py --port 1102 --db DB1:256 --db DB2:128
+# Desde app_v1/src_examples:
+#   python plc_simulator_cli.py --port 1102 --db DB1:256 --db DB2:128
+
+# Comandos dentro del CLI:
+#   set DB1.DBD0 12.34 real
+#   set DB1.DBW2 1234
+#   set DB1.DBX0.1 1
+#   get DB1.DBD0 real
+#   dump DB1 0 32
+#   list
+#   fill DB1 0x00
+
+# Opción 2: simulador simple (no interactivo)
+# Desde raíz:
+#   python app_v1/src_examples/plc_simulator.py
+# Desde app_v1/src_examples:
+#   python plc_simulator.py
+
+# Opción 3: Menú de opciones (selección guiada)
+# Desde raíz:
+#   python app_v1/src_examples/plc_simulator_menu.py --port 1102 --db DB1:256
+# Desde app_v1/src_examples:
+#   python plc_simulator_menu.py --port 1102 --db DB1:256
+
+#   Opciones: listar/seleccionar DB, set/get (BYTE/WORD/DWORD/REAL/BOOL), dump, fill, rampas.
+
+# Opción 4: puerto 102 estándar (puede requerir sudo en Linux)
+# sudo python app_v1/src_examples/plc_simulator.py
+
+# Capturar salida en log.txt y mostrar en pantalla
+# python app_v1/src_examples/plc_simulator.py 2>&1 | tee -a log.txt
+
+# Solo guardar sin mostrar
+# python app_v1/src_examples/plc_simulator.py > log.txt 2>&1
