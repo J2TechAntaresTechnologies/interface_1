@@ -1,17 +1,38 @@
 # plc_simulator.py
 import time
 import logging
+from snap7 import server as _S
 from snap7.server import Server
-try:
-    # python-snap7 >=1.4 expone constantes específicas por módulo server
-    from snap7.server import srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, WordLen  # type: ignore
-except Exception:  # pragma: no cover
-    # Fallback genérico (algunas builds pueden diferir); si falla, el script avisará
-    from snap7.types import WordLen  # type: ignore
-    srvAreaDB = 0  # type: ignore
-    srvAreaPA = 1  # type: ignore
-    srvAreaTM = 2  # type: ignore
-    srvAreaCT = 3  # type: ignore
+# Detección robusta: preferir lo que expone la build
+if all(hasattr(_S, name) for name in ('srvAreaDB','srvAreaPA','srvAreaTM','srvAreaCT','srvAreaMK')):
+    srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _S.srvAreaDB, _S.srvAreaPA, _S.srvAreaTM, _S.srvAreaCT, _S.srvAreaMK  # type: ignore
+elif hasattr(_S, 'SrvArea'):
+    _SrvArea = getattr(_S, 'SrvArea')  # type: ignore
+    srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _SrvArea.DB, _SrvArea.PA, _SrvArea.TM, _SrvArea.CT, _SrvArea.MK  # type: ignore
+else:
+    _SrvArea = None
+    try:
+        import snap7.type as _T  # type: ignore
+        if hasattr(_T, 'SrvArea'):
+            _SrvArea = _T.SrvArea  # type: ignore
+    except Exception:
+        _SrvArea = None
+    if _SrvArea is None:
+        try:
+            import snap7.types as _TT  # type: ignore
+            if hasattr(_TT, 'SrvArea'):
+                _SrvArea = _TT.SrvArea  # type: ignore
+            elif all(hasattr(_TT, n) for n in ('srvAreaDB','srvAreaPA','srvAreaTM','srvAreaCT','srvAreaMK')):
+                srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _TT.srvAreaDB, _TT.srvAreaPA, _TT.srvAreaTM, _TT.srvAreaCT, _TT.srvAreaMK  # type: ignore
+            elif hasattr(_TT, 'Areas'):
+                _SrvArea = _TT.Areas  # type: ignore
+        except Exception:
+            pass
+    if _SrvArea is not None:
+        srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _SrvArea.DB, _SrvArea.PA, _SrvArea.TM, _SrvArea.CT, _SrvArea.MK  # type: ignore
+    elif not all(name in globals() for name in ('srvAreaDB','srvAreaPA','srvAreaTM','srvAreaCT','srvAreaMK')):
+        raise SystemExit('python-snap7 no provee SrvArea/srvArea* compatibles')
+from ctypes import c_uint8
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -29,22 +50,27 @@ def run_plc_simulator():
     # TM: Timers, 256 bytes
     # CT: Counters, 256 bytes
     size = 256
-    db1 = (WordLen.Byte.ctype * size)()
-    pa  = (WordLen.Byte.ctype * size)()
-    tm  = (WordLen.Byte.ctype * size)()
-    ct  = (WordLen.Byte.ctype * size)()
+    db1 = (c_uint8 * size)()
+    pa  = (c_uint8 * size)()
+    tm  = (c_uint8 * size)()
+    ct  = (c_uint8 * size)()
+    mk  = (c_uint8 * size)()
 
     # Register the memory areas with the server
     srv.register_area(srvAreaDB, 1, db1)
     srv.register_area(srvAreaPA, 1, pa)
     srv.register_area(srvAreaTM, 1, tm)
     srv.register_area(srvAreaCT, 1, ct)
+    try:
+        srv.register_area(srvAreaMK, 1, mk)
+    except Exception:
+        pass
 
     # Start the server on port 102 (default for S7)
     # Note: Running on port 102 may require root privileges.
     # If you encounter permission errors, you can use a higher port, e.g., 1102.
     try:
-        srv.start(tcp_port=102)
+        srv.start(102)
         logger.info("==================================================")
         logger.info("  Siemens S7 PLC Simulator running on 0.0.0.0:102  ")
         logger.info("  DB1 registered with 256 bytes.                 ")

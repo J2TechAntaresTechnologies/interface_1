@@ -31,15 +31,39 @@ import time
 from typing import Dict, Tuple
 
 try:
+    from snap7 import server as _S
     from snap7.server import Server
-    try:
-        from snap7.server import srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, WordLen
-    except Exception:
-        # Fallback genérico
-        from snap7.types import WordLen  # type: ignore
-        srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT = 0, 1, 2, 3  # type: ignore
+    if all(hasattr(_S, name) for name in ('srvAreaDB','srvAreaPA','srvAreaTM','srvAreaCT','srvAreaMK')):
+        srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _S.srvAreaDB, _S.srvAreaPA, _S.srvAreaTM, _S.srvAreaCT, _S.srvAreaMK  # type: ignore
+    elif hasattr(_S, 'SrvArea'):
+        _SrvArea = getattr(_S, 'SrvArea')  # type: ignore
+        srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _SrvArea.DB, _SrvArea.PA, _SrvArea.TM, _SrvArea.CT, _SrvArea.MK  # type: ignore
+    else:
+        _SrvArea = None
+        try:
+            import snap7.type as _T  # type: ignore
+            if hasattr(_T, 'SrvArea'):
+                _SrvArea = _T.SrvArea  # type: ignore
+        except Exception:
+            _SrvArea = None
+        if _SrvArea is None:
+            try:
+                import snap7.types as _TT  # type: ignore
+                if hasattr(_TT, 'SrvArea'):
+                    _SrvArea = _TT.SrvArea  # type: ignore
+                elif all(hasattr(_TT, n) for n in ('srvAreaDB','srvAreaPA','srvAreaTM','srvAreaCT','srvAreaMK')):
+                    srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _TT.srvAreaDB, _TT.srvAreaPA, _TT.srvAreaTM, _TT.srvAreaCT, _TT.srvAreaMK  # type: ignore
+                elif hasattr(_TT, 'Areas'):
+                    _SrvArea = _TT.Areas  # type: ignore
+            except Exception:
+                pass
+        if _SrvArea is not None:
+            srvAreaDB, srvAreaPA, srvAreaTM, srvAreaCT, srvAreaMK = _SrvArea.DB, _SrvArea.PA, _SrvArea.TM, _SrvArea.CT, _SrvArea.MK  # type: ignore
+        elif not all(name in globals() for name in ('srvAreaDB','srvAreaPA','srvAreaTM','srvAreaCT','srvAreaMK')):
+            raise ImportError('No se encontraron constantes/enum de áreas del servidor (SrvArea/srvArea*)')
 except Exception as e:  # pragma: no cover
     raise SystemExit(f"python-snap7 requerido para el simulador: {e}")
+from ctypes import c_uint8
 
 
 logger = logging.getLogger("plc_sim_cli")
@@ -239,7 +263,7 @@ def main() -> None:
     db_map: Dict[int, object] = {}
 
     def make_area(size: int):
-        return (WordLen.Byte.ctype * size)()
+        return (c_uint8 * size)()
 
     # Registrar DBs
     db_defs = args.db or [(1, 256)]
@@ -252,9 +276,14 @@ def main() -> None:
     pa = make_area(256)
     tm = make_area(256)
     ct = make_area(256)
+    mk = make_area(256)
     srv.register_area(srvAreaPA, 1, pa)
     srv.register_area(srvAreaTM, 1, tm)
     srv.register_area(srvAreaCT, 1, ct)
+    try:
+        srv.register_area(srvAreaMK, 1, mk)
+    except Exception:
+        pass
 
     # Hilo para eventos del server (no imprescindible)
     def events_loop():
@@ -271,7 +300,8 @@ def main() -> None:
     th.start()
 
     try:
-        srv.start(tcp_port=args.port)
+        # Compatibilidad de firmas: usar posicional
+        srv.start(args.port)
         print("==================================================")
         print(f"  S7 PLC SIM (CLI) en 0.0.0.0:{args.port}")
         for dbn, area in sorted(db_map.items()):

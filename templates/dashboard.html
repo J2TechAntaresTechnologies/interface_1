@@ -148,6 +148,8 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.umd.min.js"></script>
 <script>
   const curvesCount = document.getElementById('curves-count');
   const legend = document.getElementById('legend');
@@ -155,7 +157,7 @@
   const btnStop = document.getElementById('btn-stop');
 
   // Selección de tags para graficar (usa WS de tags reales)
-  const selected = new Map(); // tagId -> { name, color, buffer:Array(60), tsbuf:Array(60) }
+  const selected = new Map(); // tagId -> { name, color, points:Array<{x:number,y:number|null}> }
   const palette = ['#22c55e', '#3b82f6', '#ef4444', '#f59e0b', '#a855f7', '#06b6d4', '#84cc16'];
   function nextColor(){ return palette[(selected.size) % palette.length]; }
   let rangeSec = parseInt(localStorage.getItem('dashboard_window_sec')||'60',10);
@@ -174,8 +176,8 @@
     const el = document.getElementById('range-active');
     if(el) el.textContent = `Rango: ${formatRange(rangeSec)}`;
   }
-  function ensureLength(arr, n){ if(!Array.isArray(arr)) return Array(n).fill(null); if(arr.length===n) return arr; if(arr.length<n){ return Array(n - arr.length).fill(null).concat(arr); } return arr.slice(-n); }
-  function adjustBuffersToRange(){ const n = rangePoints(); selected.forEach(it=>{ it.buffer = ensureLength(it.buffer||[], n); it.tsbuf = ensureLength(it.tsbuf||[], n); }); }
+  function ensurePoints(arr, n){ if(!Array.isArray(arr)) return []; if(arr.length<=n) return arr; return arr.slice(-n); }
+  function adjustBuffersToRange(){ const n = rangePoints(); selected.forEach(it=>{ it.points = ensurePoints(it.points||[], n); }); }
   async function setRange(sec){
     rangeSec = sec; saveRange(); adjustBuffersToRange(); rebuildChart(); refreshLegend();
     // Ajustar frecuencias de polling según ventana seleccionada
@@ -199,19 +201,15 @@
       const j = await r.json();
       const it = selected.get(tagId); if(!it) return;
       const arr = (j.items||[]);
-      const values = arr.map(x=> (x.value_num ?? null));
-      const times = arr.map(x=> (x.ts_ns ? Math.floor((x.ts_ns||0)/1e6) : null));
       const n = rangePoints();
-      const pad = Math.max(0, n - values.length);
-      it.buffer = Array(pad).fill(null).concat(values.slice(-n));
-      it.tsbuf = Array(pad).fill(null).concat(times.slice(-n));
+      const pts = arr.map(x=> ({ x: Math.floor((x.ts_ns||0)/1e6), y: (x.value_num ?? null) }));
+      it.points = ensurePoints(pts, n);
       if(chart){ rebuildChart(); }
     }catch{}
   }
   function addToChart(tagId, name){
     if(selected.has(tagId)) return;
-    const n = rangePoints();
-    selected.set(tagId, { name, color: nextColor(), buffer: Array(n).fill(null), tsbuf: Array(n).fill(null) });
+    selected.set(tagId, { name, color: nextColor(), points: [] });
     saveSelection();
     rebuildChart(); refreshLegend();
     preloadHistory(tagId);
@@ -221,11 +219,9 @@
   let chart, ws;
   function rebuildChart(){
     const ctx = document.getElementById('chart'); if(!ctx) return;
-    const n = rangePoints();
-    const labels = Array.from({length:n}, (_,i)=> i-(n-1)).map(s=> `${s}s`);
-    const datasets = Array.from(selected.entries()).map(([id, it])=>({ label: it.name, data: it.buffer, tension:0.2, borderColor: it.color, pointRadius:0, borderWidth:2 }));
+    const datasets = Array.from(selected.entries()).map(([id, it])=>({ label: it.name, data: (it.points||[]), tension:0.2, borderColor: it.color, pointRadius:0, borderWidth:2 }));
     if(chart){ chart.destroy(); }
-    chart = new Chart(ctx, { type:'line', data:{ labels, datasets }, options:{ responsive:true, animation:false, scales:{ x:{ ticks:{ color:'#9ca3af' }}, y:{ ticks:{ color:'#9ca3af' } } }, plugins:{ legend:{ display:false } } } });
+    chart = new Chart(ctx, { type:'line', data:{ datasets }, options:{ responsive:true, animation:false, parsing:false, scales:{ x:{ type:'time', ticks:{ color:'#9ca3af' }}, y:{ ticks:{ color:'#9ca3af' } } }, plugins:{ legend:{ display:false }, zoom:{ zoom:{ wheel:{enabled:true}, pinch:{enabled:true}, mode:'x' }, pan:{ enabled:true, mode:'x' } } } } });
     curvesCount.textContent = String(selected.size);
   }
   function refreshLegend(){
@@ -269,8 +265,7 @@
     try{
       const raw = localStorage.getItem('dashboard_selected'); if(!raw) return;
       const data = JSON.parse(raw); const items = data.items||[];
-      const n = rangePoints();
-      items.forEach(it=>{ if(!selected.has(it.id)){ selected.set(it.id, { name: it.name, color: it.color||nextColor(), buffer: Array(n).fill(null), tsbuf: Array(n).fill(null) }); preloadHistory(it.id); } });
+      items.forEach(it=>{ if(!selected.has(it.id)){ selected.set(it.id, { name: it.name, color: it.color||nextColor(), points: [] }); preloadHistory(it.id); } });
       rebuildChart(); refreshLegend();
     }catch{}
   })();
@@ -360,11 +355,10 @@
     if(selected.has(id)){
       const it = selected.get(id);
       const n = rangePoints();
-      it.buffer = ensureLength(it.buffer||[], n);
-      it.tsbuf = ensureLength(it.tsbuf||[], n);
-      it.buffer.shift(); it.buffer.push((msg.value_num ?? null));
       const ms = (typeof msg.ts === 'number') ? Math.floor(msg.ts/1e6) : Date.now();
-      it.tsbuf.shift(); it.tsbuf.push(ms);
+      it.points = ensurePoints(it.points||[], n);
+      if((it.points||[]).length >= n){ it.points.shift(); }
+      (it.points||[]).push({ x: ms, y: (msg.value_num ?? null) });
       if(chart){ chart.update('none'); }
     }
   }

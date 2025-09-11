@@ -215,30 +215,15 @@ class TagEngine:
         self._tasks: list[asyncio.Task] = []
         self._stop = asyncio.Event()
         self._prev_num: Dict[int, Optional[float]] = {}
+        self._refreshing = asyncio.Lock()
 
     async def start(self) -> None:
         """Crea tareas por cada grupo de scan_ms."""
-        # Cargar configuración inicial de tags
-        with SessionLocal() as s:
-            tags = s.execute(select(Tag).where(Tag.enable == True)).scalars().all()  # noqa: E712
-        # Agrupar por scan_ms
-        groups: Dict[int, list[Tag]] = {}
-        for t in tags:
-            groups.setdefault(int(t.scan_ms or 500), []).append(t)
-            self._prev_num.setdefault(t.id, None)
-        for period_ms, items in groups.items():
-            self._tasks.append(asyncio.create_task(self._scan_loop(period_ms, items)))
+        await self._spawn_groups_from_db()
 
     async def stop(self) -> None:
         self._stop.set()
-        for t in list(self._tasks):
-            t.cancel()
-        for t in list(self._tasks):
-            try:
-                await t
-            except Exception:
-                pass
-        self._tasks.clear()
+        await self._cancel_tasks()
 
     async def _scan_loop(self, period_ms: int, items: list[Tag]) -> None:
         # Crear cliente S7 persistente con reconexión
@@ -353,6 +338,40 @@ class TagEngine:
             except Exception:
                 # Fallo en lectura: registrar BAD sin persistir (o persistir si se desea)
                 self._on_update(TagUpdate(tag_id=t.id, ts_ns=now_ns, value_num=None, value_txt=None, quality=0))
+
+    async def _cancel_tasks(self) -> None:
+        for t in list(self._tasks):
+            t.cancel()
+        for t in list(self._tasks):
+            try:
+                await t
+            except Exception:
+                pass
+        self._tasks.clear()
+
+    async def _spawn_groups_from_db(self) -> None:
+        # Cargar configuración actual de tags y levantar tareas por grupo
+        with SessionLocal() as s:
+            tags = s.execute(select(Tag).where(Tag.enable == True)).scalars().all()  # noqa: E712
+        groups: Dict[int, list[Tag]] = {}
+        for t in tags:
+            groups.setdefault(int(t.scan_ms or 500), []).append(t)
+            self._prev_num.setdefault(t.id, None)
+        for period_ms, items in groups.items():
+            self._tasks.append(asyncio.create_task(self._scan_loop(period_ms, items)))
+
+    async def refresh(self) -> None:
+        """Recarga dinámica de tags sin reiniciar el servidor.
+
+        Cancela las tareas actuales y crea nuevas en base a los tags de DB.
+        """
+        async with self._refreshing:
+            # Cancelar tareas activas
+            await self._cancel_tasks()
+            # Resetear bandera de stop para nuevos loops
+            self._stop = asyncio.Event()
+            # Levantar grupos nuevamente
+            await self._spawn_groups_from_db()
 
     @staticmethod
     def _save_sample(tag_id: int, ts_ns: int, value_num: Optional[float], value_txt: Optional[str], quality: int) -> None:

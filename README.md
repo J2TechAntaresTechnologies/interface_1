@@ -1,6 +1,6 @@
 # SCADA Web en Python — Guía y Estado
 
-Última actualización: 2025-09-09
+Última actualización: 2025-09-11
 
 Objetivo: Plataforma ligera tipo SCADA/HMI, 100% Python 3.10.12, con:
 - Conectividad PLC (inicio: Siemens S7-1200 vía `python-snap7`, simulación incluida)
@@ -97,13 +97,14 @@ Variables de prueba (página “PLC Test”):
 - `GET /api/pattern/list` (listar patrones guardados)
 - `POST /api/pattern/load_latest` (cargar último patrón guardado)
 
-## Dashboard y flujo de trabajo
+## Dashboard y flujo de trabajo (Live)
 
 - Estado PLC en vivo por WS; detalle y prueba en “Configuración > PLC”.
-- Tendencias rápidas: añade tags desde “Últimos valores” para graficar en el canvas.
-- Ventana de tiempo configurable (1, 5 o 15 minutos); precarga histórico reciente vía `/api/history` al cambiar el rango.
-- Exporta los datos de un tag en CSV con `/api/history.csv?tag_id=...`.
-- Panel “PLC Test” para probar direcciones S7 (DB/M/I/Q) y gestionar un set de variables de prueba compartido.
+- Últimos valores: añade tags al gráfico con el botón “Añadir”.
+- Gráfico en tiempo real: eje temporal real (adapter date-fns) y zoom/pan (chartjs-plugin-zoom).
+- Ventana configurable (1 s–15 min) con precarga de histórico vía `/api/history` y streaming WS.
+- Exporta datos del gráfico a CSV desde el Dashboard o vía `/api/history.csv`.
+- Panel “PLC Test” para probar direcciones S7 (DB/M/I/Q) y gestionar variables de prueba.
 
 ## Configuración (.env)
 
@@ -115,15 +116,48 @@ Claves (ver `.env.example`):
 
 Cambios desde la UI de Configuración persisten en `.env` preservando comentarios.
 
-## Simulador PLC (opcional)
+## Simulador PLC (S7)
 
-Ejemplos en `app_v1/src_examples/` para probar lecturas sin PLC real (snap7 server).
-Sugerido:
+Incluye servidor snap7 embebido y GUI ligera.
 
-- CLI: `python app_v1/src_examples/plc_simulator_cli.py --port 1102 --db DB1:256`
-- Menú: `python app_v1/src_examples/plc_simulator_menu.py --port 1102 --db DB1:256`
+- GUI: `app_v1/src_examples/plc_simulator_gui.py`
+  - Áreas: DB0/DB1 (por defecto 256 B), PA/TM/CT y MK (Merker) si la lib lo soporta.
+  - Merkers MW0/MW2/MW4/MW6 editables; opcional “Espejar MWx → DB0.DBWx”.
+  - Recomendado usar puerto alto (1102).
 
-Luego ajusta `plc_port=1102` en `.env` (o en Configuración > PLC) para que el test/cliente use ese puerto.
+- CLI: `app_v1/src_examples/plc_simulator_cli.py`
+  - Registrar DBs: `--db DB1:256 --db DB2:128`.
+  - Comandos `set/get/dump/fill`.
+
+Ejemplos:
+
+```bash
+# Puerto alto (sin privilegios)
+./bin/python app_v1/src_examples/plc_simulator_gui.py --port 1102
+# o
+./bin/python app_v1/src_examples/plc_simulator_cli.py --port 1102 --db DB1:256
+
+# Ajuste del cliente (en .env o Settings > PLC)
+plc_host=127.0.0.1
+plc_port=1102
+plc_rack=0
+plc_slot=1
+```
+
+Puerto 102: requiere privilegios en Linux. Opciones:
+
+```bash
+# Ejecutar como root (no recomendado)
+sudo ./bin/python app_v1/src_examples/plc_simulator_gui.py --port 102
+# O dar capacidad al intérprete del venv
+sudo setcap 'cap_net_bind_service=+ep' "$(readlink -f ./bin/python3)"
+```
+
+Compatibilidad python-snap7: detección de `SrvArea`/`srvArea*` y uso de `ctypes.c_uint8` para buffers (evita `WordLen.Byte.ctype`).
+
+Tags recomendados en la app:
+- Leer MK directo: `mw{off}` (si MK está registrado)
+- O usar espejo: `db0.dbw{off}` con la casilla de espejo habilitada en la GUI
 
 ## Directorios
 

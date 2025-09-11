@@ -6,6 +6,10 @@ lib/
 lib64/
 include/
 
+# Venv root files/symlinks
+pyvenv.cfg
+lib64
+
 # Envs y secretos locales
 .env
 

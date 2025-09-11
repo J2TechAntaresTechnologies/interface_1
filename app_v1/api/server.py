@@ -764,6 +764,8 @@ def settings_tags_add(
                 eu=(eu or ""), scale_mult=scale_mult, scale_offset=scale_offset, eng_min=eng_min, eng_max=eng_max)
         s.add(t)
         s.commit()
+    # Recargar motor de tags en caliente
+    _schedule_tag_engine_refresh()
     return RedirectResponse(url="/settings?msg=Tag%20creado", status_code=303)
 
 
@@ -773,6 +775,7 @@ def settings_tags_delete(user: User = Depends(require_admin), tag_id: int = Path
     with SessionLocal() as s:
         s.execute(delete(Tag).where(Tag.id == tag_id))
         s.commit()
+    _schedule_tag_engine_refresh()
     return RedirectResponse(url="/settings?msg=Tag%20eliminado", status_code=303)
 
 
@@ -825,6 +828,7 @@ def settings_tags_update(
         t.eng_max = eng_max
         s.add(t)
         s.commit()
+    _schedule_tag_engine_refresh()
     return RedirectResponse(url="/settings?msg=Tag%20actualizado", status_code=303)
 
 
@@ -1012,6 +1016,8 @@ def settings_import(user: User = Depends(require_admin), payload: str = Form(...
             s.add(ad)
         s.commit()
 
+    # Si se importaron tags/ajustes, refrescar motor de tags
+    _schedule_tag_engine_refresh()
     return RedirectResponse(url="/settings?msg=Configuraci%C3%B3n%20importada", status_code=303)
 
 
@@ -1026,6 +1032,13 @@ _ws_clients: set[WebSocket] = set()
 _bg_tasks: list[asyncio.Task] = []
 _sim_values: dict[int, float] = {}
 _tag_engine: TagEngine | None = None
+
+def _schedule_tag_engine_refresh() -> None:
+    try:
+        if _tag_engine is not None:
+            asyncio.get_event_loop().create_task(_tag_engine.refresh())
+    except Exception:
+        pass
 
 
 def _start_background_tasks() -> None:

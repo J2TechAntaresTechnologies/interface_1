@@ -1,6 +1,6 @@
 # Estado del Proyecto — SCADA Web en Python
 
-Fecha: 2025-09-09
+Fecha: 2025-09-11
 
 Este documento resume el estado actual del proyecto, su arquitectura, capacidades implementadas, brecha frente a objetivos, y próximos pasos sugeridos.
 
@@ -70,13 +70,20 @@ Instalación sugerida: ver README (venv, `pip install -r requirements.txt`).
 - Arranque rápido (puerto alto recomendado):
 
 ```bash
-python app_v1/src_examples/plc_simulator_cli.py --port 1102 --db DB1:256
-# o
-python app_v1/src_examples/plc_simulator_menu.py --port 1102 --db DB1:256
+./bin/python app_v1/src_examples/plc_simulator_gui.py --port 1102
+# o CLI
+./bin/python app_v1/src_examples/plc_simulator_cli.py --port 1102 --db DB1:256
 
 # Ajustar el cliente
 # .env: plc_host=127.0.0.1 plc_port=1102 plc_rack=0 plc_slot=1
 ```
+
+## Cambios recientes (2025-09-11)
+
+- Dashboard: eje temporal real y zoom/pan; precarga histórico + WS.
+- Tendencias: Live ON por defecto.
+- Motor de tags: recarga dinámica sin reiniciar.
+- Simulador: registro de MK y compatibilidad snap7 mejorada.
 
 ## Observaciones y gaps actuales
 

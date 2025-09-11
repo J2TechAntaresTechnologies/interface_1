@@ -76,7 +76,7 @@
   const btnShare = document.getElementById('btnShare');
   const chkSmooth = document.getElementById('chkSmooth');
   const statusEl = document.getElementById('status');
-  let chart, ws, tagsMap = new Map(), liveOn = false, selectedIds = new Set(), datasets = new Map(), colorMap = new Map();
+  let chart, ws, tagsMap = new Map(), liveOn = true, selectedIds = new Set(), datasets = new Map(), colorMap = new Map();
 
   async function loadTags() {
     try {
@@ -184,6 +184,9 @@
 
   btnLoad.addEventListener('click', loadHistory);
   btnLive.addEventListener('click', ()=>{ liveOn = !liveOn; btnLive.textContent = liveOn?'Live OFF':'Live ON'; if(liveOn) connectWS(); });
+  // Estado inicial: Live ON
+  btnLive.textContent = 'Live OFF';
+  connectWS();
   btnExport.addEventListener('click', ()=>{
     const seconds = parseInt(windowSelect.value||'60', 10);
     const to_ns = BigInt(Date.now()) * 1000000n;
